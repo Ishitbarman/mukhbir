@@ -344,6 +344,14 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 6. Keep it quiet. New scripts from one program within a few minutes become one alert, such as "node ran 6 new scripts". Unidentified scripts can't be told apart, so they never become "known". They get at most one combined alert an hour for each program.
 7. Add an alerts page with dismiss and mute.
 8. Add a tray icon, and an optional "start with Windows" setting that's off by default.
+   Closing the window keeps Mukhbir running beside the clock, or there would be no alerts. It says so the first time.
+
+**Decided while building it**
+- An alert is listed in Mukhbir at once. Its Windows notification waits 5 seconds, so that several new apps can share one. After that, the next notification waits up to 1 minute for apps, and 3 minutes for the scripts of one program.
+- A signature that Windows doesn't trust counts as "no longer valid". Otherwise, someone could replace an app with one they signed themselves.
+- If a file can't be read, the last good answer about its publisher is kept, so a later change is still noticed.
+- Muting stops notifications about an app's scripts, but never about a changed publisher or signature.
+- An app that uses only UDP causes no alert, because Mukhbir sees no destination for it.
 
 **Done when**
 - You install Mukhbir and open it from the Start menu.
@@ -545,6 +553,8 @@ Mukhbir **cannot**:
 - Scripts run by another user or as admin, when Windows won't let us read their command line.
 - A script that disguises its own command line.
 - An unsigned app replaced by another unsigned app at the same path.
+- An app that uses only UDP.
+- A revoked certificate, because checking that would mean asking an outside server.
 
 It's a visibility tool, not an antivirus.
 
