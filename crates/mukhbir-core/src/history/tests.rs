@@ -385,6 +385,12 @@ fn upgrades_a_version_1_file_without_losing_anything() {
                     ('notAHost', '[]', 2, 9, 'tcp', '', '203.0.113.6', 443, 3, 4, 'poll');",
         )
         .unwrap();
+    database
+        .execute(
+            "UPDATE connections SET country_code = 'ZZ', country = 'Undefined' WHERE pid = 2",
+            [],
+        )
+        .unwrap();
     drop(database);
 
     for _ in 0..2 {
@@ -396,6 +402,10 @@ fn upgrades_a_version_1_file_without_losing_anything() {
         assert_eq!(first_seen(&history), [("app".to_string(), 5)]);
         let twice: Vec<_> = rows[1..].iter().map(|row| row.ended).collect();
         assert_eq!(twice, [None, Some(2)]);
+        assert!(
+            rows.iter()
+                .all(|row| row.country_code.is_none() && row.country.is_none())
+        );
     }
 }
 
@@ -488,4 +498,46 @@ fn hiding_the_home_network_still_finds_older_connections() {
     let page = history.search("", true).unwrap();
     assert_eq!((page.rows.len(), page.more), (1, false));
     assert_eq!(page.rows[0].remote_ip, "203.0.113.5");
+}
+
+#[test]
+fn settings_survive_a_restart_but_not_delete_everything() {
+    let (folder, history) = new_history();
+    assert_eq!(history.settings().unwrap(), Settings::default());
+    let chosen = Settings {
+        home: Some("XE".into()),
+        flat_map: true,
+        reduce_motion: Some(false),
+    };
+    history.save_settings(chosen.clone()).unwrap();
+    drop(history);
+    let mut history = open(&folder);
+    assert_eq!(history.settings().unwrap(), chosen);
+    history.delete_everything().unwrap();
+    assert_eq!(history.settings().unwrap(), Settings::default());
+}
+
+#[test]
+fn a_home_that_cannot_be_a_country_is_dropped() {
+    let (_folder, history) = new_history();
+    for wrong in ["", "x", "xe", "XEX", "\u{c9}", "<b"] {
+        let home = Some(wrong.to_string());
+        let settings = Settings {
+            home,
+            ..Default::default()
+        };
+        history.save_settings(settings).unwrap();
+        assert_eq!(history.settings().unwrap().home, None, "{wrong}");
+    }
+}
+
+#[test]
+fn damaged_settings_start_again() {
+    let (_folder, history) = new_history();
+    history.save_settings(Settings::default()).unwrap();
+    history
+        .database
+        .execute("UPDATE settings SET value = '{'", [])
+        .unwrap();
+    assert_eq!(history.settings().unwrap(), Settings::default());
 }

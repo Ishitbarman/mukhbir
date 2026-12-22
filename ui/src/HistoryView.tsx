@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { ConnectionTable } from "./ConnectionTable";
+import type { Source } from "./source";
 import type { ConnectionRow, HistoryPage } from "./types";
 
 const TYPING_PAUSE_MS = 200;
@@ -8,6 +8,7 @@ const TYPING_PAUSE_MS = 200;
 type Result = { status: "loading" } | { status: "ready"; page: HistoryPage } | { status: "failed"; message: string };
 
 interface Props {
+  source: Source;
   search: string;
   hideHomeNetwork: boolean;
   groupByApp: boolean;
@@ -16,7 +17,7 @@ interface Props {
   onDeleted: () => void;
 }
 
-export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, onSelect, onDeleted }: Props) {
+export function HistoryView({ source, search, hideHomeNetwork, groupByApp, selectedId, onSelect, onDeleted }: Props) {
   const [result, setResult] = useState<Result>({ status: "loading" });
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((old) => old + 1);
@@ -24,7 +25,7 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
   useEffect(() => {
     let isOld = false;
     const timer = setTimeout(() => {
-      invoke<HistoryPage>("search_history", { text: search, hideHomeNetwork }).then(
+      source.history(search, hideHomeNetwork).then(
         (page) => !isOld && setResult({ status: "ready", page }),
         (error: unknown) => !isOld && setResult({ status: "failed", message: String(error) }),
       );
@@ -34,7 +35,7 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
       isOld = true;
       clearTimeout(timer);
     };
-  }, [search, hideHomeNetwork, version]);
+  }, [source, search, hideHomeNetwork, version]);
 
   const rows = result.status === "ready" ? result.page.rows : [];
 
@@ -45,6 +46,7 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
           Refresh
         </button>
         <DeleteEverything
+          source={source}
           onDeleted={() => {
             setResult({ status: "loading" }); // The old rows no longer exist.
             refresh();
@@ -75,7 +77,7 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
   );
 }
 
-function DeleteEverything({ onDeleted }: { onDeleted: () => void }) {
+function DeleteEverything({ source, onDeleted }: { source: Source; onDeleted: () => void }) {
   const [step, setStep] = useState<"idle" | "asking" | "deleting">("idle");
   const [problem, setProblem] = useState<string>();
 
@@ -83,7 +85,7 @@ function DeleteEverything({ onDeleted }: { onDeleted: () => void }) {
     setStep("deleting");
     setProblem(undefined);
     try {
-      await invoke("delete_everything");
+      await source.deleteEverything();
       onDeleted();
     } catch (error) {
       setProblem(String(error));
@@ -104,7 +106,7 @@ function DeleteEverything({ onDeleted }: { onDeleted: () => void }) {
   return (
     <div role="group" aria-label="Delete everything" className="bar">
       <span>
-        Delete all history, and the list of apps and servers seen before? This can't be undone. Apps that are online now
+        Delete all history, the list of apps and servers seen before, and your settings? This can't be undone. Apps that are online now
         will be recorded again.
       </span>
       <button type="button" className="danger" disabled={step === "deleting"} onClick={() => void run()}>

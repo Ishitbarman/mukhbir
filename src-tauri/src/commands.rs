@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use mukhbir_core::HistoryPage;
+use mukhbir_core::{HistoryPage, Settings};
 use tauri::State;
 
 use crate::monitor::{LiveView, Monitor};
@@ -27,4 +27,14 @@ pub fn search_history(
 #[tauri::command(async)]
 pub fn delete_everything(monitor: State<'_, Arc<Monitor>>) -> Result<(), String> {
     monitor.delete_everything()
+}
+
+#[tauri::command(async)]
+pub fn settings(monitor: State<'_, Arc<Monitor>>) -> Result<Settings, String> {
+    monitor.settings()
+}
+
+#[tauri::command(async)]
+pub fn save_settings(monitor: State<'_, Arc<Monitor>>, settings: Settings) -> Result<(), String> {
+    monitor.save_settings(settings)
 }

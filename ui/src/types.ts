@@ -65,3 +65,11 @@ export interface HistoryPage {
   /** True when older matches were left out. */
   more: boolean;
 }
+
+export interface Settings {
+  /** Two-letter code of the country the user picked. */
+  home: string | null;
+  flatMap: boolean;
+  /** null follows the Windows setting. */
+  reduceMotion: boolean | null;
+}
