@@ -84,13 +84,18 @@ fn follow_links(path: &Path) -> Option<PathBuf> {
         }
         // From the drive down, so everything above the part we look at is already checked.
         let parts: Vec<&Path> = path.ancestors().collect();
-        let link = parts
-            .into_iter()
-            .rev()
-            .find_map(|part| Some((part, std::fs::read_link(part).ok()?)));
-        let Some((link, target)) = link else {
+        let mut first_link = None;
+        for part in parts.into_iter().rev() {
+            // Looks at the link itself. If we can't tell, `?` gives up, which is the safe side.
+            if std::fs::symlink_metadata(part).ok()?.is_symlink() {
+                first_link = Some(part);
+                break;
+            }
+        }
+        let Some(link) = first_link else {
             return Some(path);
         };
+        let target = std::fs::read_link(link).ok()?;
         let rest = path.strip_prefix(link).ok()?;
         path = link_target(link, &target)?.join(rest);
     }
@@ -239,6 +244,27 @@ mod tests {
         assert!(made.status.success());
         let found = identified(&["linked/cli.js"], folder.path());
         assert_eq!(found, Some(("cli.js".into(), Some("vite".into()))));
+    }
+
+    #[test]
+    fn a_link_that_cannot_be_read_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), "store/a.js", "");
+        let run = |program: &str, args: &[&str]| {
+            let mut command = std::process::Command::new(program);
+            let output = command.args(args).current_dir(folder.path()).output();
+            assert!(output.unwrap().status.success(), "{program} {args:?}");
+        };
+        run("cmd", &["/c", "mklink", "/J", "linked", "store"]);
+        assert!(identified(&["linked/a.js"], folder.path()).is_some());
+        // Nobody may open the link itself. Windows still lets everyone pass through it.
+        run(
+            "icacls",
+            &["linked", "/deny", "*S-1-1-0:(S,RA,REA,RD)", "/L"],
+        );
+        let found = identified(&["linked/a.js"], folder.path());
+        run("icacls", &["linked", "/remove:d", "*S-1-1-0", "/L"]);
+        assert_eq!(found, None);
     }
 
     #[test]

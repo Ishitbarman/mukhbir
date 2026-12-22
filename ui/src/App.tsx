@@ -22,8 +22,10 @@ export function App() {
   const rows = (view?.connections ?? []).filter(
     (row) => matches(row, search) && !(hideHomeNetwork && row.homeNetwork),
   );
-  // While a live connection is open, its details keep up with it.
+  // While a live connection is open, its details keep up with it, and stay once it closes.
   const current = tab === "live" ? view?.connections.find((row) => row.id === selected?.id) : undefined;
+  const latest = selected && current ? newest(selected, current) : selected;
+  if (latest !== selected) setSelected(latest);
   const table = { groupByApp, selectedId: selected?.id, onSelect: setSelected };
 
   return (
@@ -98,7 +100,7 @@ export function App() {
         </main>
         {selected && (
           <Details
-            row={current ?? selected}
+            row={selected}
             hasClosed={tab === "live" && view !== undefined && !current}
             onClose={() => setSelected(undefined)}
           />
@@ -110,6 +112,13 @@ export function App() {
       </footer>
     </>
   );
+}
+
+/** Returns `old` itself when nothing has changed. */
+function newest(old: ConnectionRow, current: ConnectionRow): ConnectionRow {
+  // When an app closes first, only the state is news. What we knew about the app is still true.
+  const next = old.appName !== null && current.appName === null ? { ...old, state: current.state } : current;
+  return JSON.stringify(next) === JSON.stringify(old) ? old : next;
 }
 
 interface CheckboxProps {

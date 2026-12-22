@@ -10,7 +10,7 @@ pub fn app_key(process: &ProcessInfo) -> String {
     match &process.path {
         Some(path) => format!("path:{}", without_versions(path)),
         // A bare name proves much less than a path, so the two never match each other.
-        None => format!("name:{}", process.name.to_ascii_lowercase()),
+        None => format!("name:{}", ignoring_case(&process.name)),
     }
 }
 
@@ -25,11 +25,28 @@ pub fn script_key(process: &ProcessInfo) -> Option<String> {
     Some(serde_json::to_string(&parts).expect("text always converts to JSON"))
 }
 
+/// Gives the same text for names that Windows treats as the same file.
+///
+/// Like Windows, it compares other alphabets by their capital letters. It never turns a letter
+/// into a plain A to Z, because that would let a lookalike match a known app.
+fn ignoring_case(text: &str) -> String {
+    text.chars()
+        .map(|letter| {
+            if letter.is_ascii() {
+                return letter.to_ascii_lowercase();
+            }
+            let mut capital = letter.to_uppercase();
+            match (capital.next(), capital.next()) {
+                (Some(single), None) if !single.is_ascii() => single,
+                _ => letter,
+            }
+        })
+        .collect()
+}
+
 /// Replaces version numbers in folder names with `*`, which can't be part of a Windows path.
 fn without_versions(path: &str) -> String {
-    // Only A to Z. Other alphabets have letters that lowercase to the same one, but that
-    // Windows treats as different.
-    let path = path.to_ascii_lowercase().replace('/', "\\");
+    let path = ignoring_case(path).replace('/', "\\");
     let (folders, file) = path.rsplit_once('\\').unwrap_or(("", &path));
     let mut result = String::new();
     let mut parent = "";
@@ -145,7 +162,17 @@ mod tests {
     }
 
     #[test]
+    fn capital_letters_never_matter() {
+        // Windows treats these as the same file, in any alphabet.
+        assert!(same_app(r"C:\Ä\É.exe", r"c:\ä\é.exe"));
+        assert!(same_app(r"C:\Ж\demo.exe", r"C:\ж\demo.exe"));
+    }
+
+    #[test]
     fn lookalike_letters_do_not_match_a_known_app() {
+        // The same goes for a dotless "i" and an old form of "s".
+        assert!(!same_app("C:\\kiss\\demo.exe", "C:\\k\u{131}ss\\demo.exe"));
+        assert!(!same_app("C:\\kiss\\demo.exe", "C:\\kis\u{17F}\\demo.exe"));
         // The Kelvin sign turns into an ordinary "k" when lowercased, but Windows treats the
         // two as different files.
         assert!(!same_app("C:\\Kite\\demo.exe", "C:\\\u{212A}ite\\demo.exe"));

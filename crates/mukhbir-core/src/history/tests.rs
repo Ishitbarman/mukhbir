@@ -449,9 +449,19 @@ fn details_that_arrive_late_are_added() {
     let mut nothing = full.clone();
     nothing.process = None;
 
+    let mut only_a_name = without_script.clone();
+    only_a_name.process.as_mut().unwrap().started = None;
+    only_a_name.process.as_mut().unwrap().path = None;
+
     history.record(&[nothing], NOW).unwrap();
+    history.record(&[only_a_name], NOW + 500).unwrap();
+    assert_eq!(all(&history)[0].app_path, None);
     history.record(&[without_script], NOW + 1000).unwrap();
     assert_eq!(all(&history)[0].title, "node: script needs admin to see");
+    assert_eq!(
+        all(&history)[0].app_path.as_deref(),
+        Some(r"C:\node\node.exe")
+    );
     drop(history);
     let mut history = open(&folder);
     history.record(&[full], NOW + 2000).unwrap();
@@ -460,7 +470,7 @@ fn details_that_arrive_late_are_added() {
     assert_eq!((rows.len(), rows[0].started), (1, Some(NOW)));
     assert_eq!(rows[0].title, "node: demo");
     assert_eq!(rows[0].script_path.as_deref(), Some(r"C:\work\demo.js"));
-    assert_eq!(first_seen(&history).len(), 3);
+    assert_eq!(first_seen(&history).len(), 4); // The bare name and the path are two apps.
 }
 
 #[test]

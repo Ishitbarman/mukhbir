@@ -241,6 +241,25 @@ test("details follow a connection until it closes", async () => {
   expect(screen.queryByRole("complementary")).toBeNull();
 });
 
+test("a closed connection keeps the latest details", async () => {
+  live.mockResolvedValueOnce(view([row({ scriptStatus: "needsAdmin" })]));
+  live.mockResolvedValueOnce(view([row({ title: "node: late.js", scriptStatus: "identified", scriptPath: "C:\\late.js" })]));
+  // Windows can list a closing connection for a moment after its process has ended.
+  live.mockResolvedValueOnce(view([row({ title: "Process has ended", appName: null, state: "closing" })]));
+  live.mockResolvedValue(view([]));
+  await open();
+  click("demo.exe");
+  const details = () => screen.getByRole("complementary").textContent;
+  await wait(1000);
+  expect(details()).toContain("C:\\late.js");
+  await wait(1000);
+  expect(details()).toContain("C:\\late.js");
+  expect(details()).toContain("StateClosing");
+  await wait(1000);
+  expect(details()).toContain("C:\\late.js");
+  expect(details()).toContain("StateClosed");
+});
+
 test("warns when history isn't saved or location files are missing", async () => {
   live.mockResolvedValue(view([row()], { historyProblem: "disk full", hasLocations: false }));
   await open();

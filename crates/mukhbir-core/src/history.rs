@@ -77,14 +77,8 @@ struct OpenRow {
 struct Known {
     /// 0 when unknown.
     started: i64,
-    detail: Detail,
-}
-
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum Detail {
-    Nothing,
-    Some,
-    All,
+    /// One each for the process, its start time and its script. More is better.
+    details: u8,
 }
 
 impl Known {
@@ -96,13 +90,11 @@ impl Known {
 
     /// `script_status` is `None` when there is no process.
     fn new(started: i64, script_status: Option<&str>) -> Self {
-        let detail = match script_status {
-            None => Detail::Nothing,
-            Some("needsAdmin") => Detail::Some,
-            Some(_) if started == 0 => Detail::Some,
-            Some(_) => Detail::All,
+        let details = match script_status {
+            None => 0,
+            Some(status) => 1 + u8::from(started != 0) + u8::from(status != "needsAdmin"),
         };
-        Self { started, detail }
+        Self { started, details }
     }
 
     /// Windows reuses process IDs, so two different start times mean two processes. An unknown
@@ -189,7 +181,7 @@ impl History {
                 },
             };
             if let Some(process) = &item.process
-                && known.detail > row.process.detail
+                && known.details > row.process.details
             {
                 save_process(&transaction, row.id, process, now)?;
                 row.process = known;
