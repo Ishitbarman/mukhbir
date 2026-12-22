@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AlertsView } from "./AlertsView";
 import { ConnectionTable } from "./ConnectionTable";
 import { Details } from "./Details";
 import { createDemo } from "./demo";
@@ -16,7 +17,7 @@ import type { ConnectionRow, LiveView, Settings } from "./types";
 import { useSystemCalm } from "./useCalm";
 import { useLiveView } from "./useLiveView";
 
-const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP" } as const;
+const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP", alerts: "Alerts" } as const;
 type Tab = keyof typeof TABS;
 
 const NOTHING_CHOSEN: Settings = { home: null, flatMap: false, reduceMotion: null };
@@ -62,6 +63,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
   );
   // While a live connection is open, its details keep up with it, and stay once it closes.
   const showsLive = tab === "live" || tab === "globe";
+  const showsNow = showsLive || tab === "udp";
   const current = showsLive ? view?.connections.find((row) => row.id === selected?.id) : undefined;
   const latest = selected && current ? newest(selected, current) : selected;
   if (latest !== selected) setSelected(latest);
@@ -82,6 +84,13 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
     setHideHomeNetwork(false);
     goTo("live");
   };
+  // Someone clicked a notification.
+  const wanted = view?.alertsWanted ?? 0;
+  const [answered, setAnswered] = useState(0);
+  if (wanted > answered) {
+    setAnswered(wanted);
+    goTo("alerts");
+  }
   const table = { groupByApp, selectedId: selected?.id, onSelect: setSelected };
 
   return (
@@ -98,6 +107,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
               onClick={() => goTo(key as Tab)}
             >
               {name}
+              {key === "alerts" && !!view?.alertCount && <span className="badge">{view.alertCount}</span>}
             </button>
           ))}
         </nav>
@@ -141,7 +151,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
           <input
             type="search"
             aria-label="Search"
-            placeholder="Search apps, addresses, countries and owners"
+            placeholder={tab === "alerts" ? "Search alerts and apps" : "Search apps, addresses, countries and owners"}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -188,8 +198,9 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
               }}
             />
           )}
-          {tab !== "history" && live.status === "loading" && <p className="notice">Reading connections…</p>}
-          {tab !== "history" && live.status === "failed" && (
+          {tab === "alerts" && <AlertsView source={source} search={search} latest={view} />}
+          {showsNow && live.status === "loading" && <p className="notice">Reading connections…</p>}
+          {showsNow && live.status === "failed" && (
             <p className="notice" role="alert">
               Couldn't read connections: {live.message}. Trying again every second.
             </p>

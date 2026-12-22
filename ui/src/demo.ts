@@ -1,7 +1,7 @@
 // Made-up connections, for screenshots. Nothing here comes from this computer, and nothing
 // here can reach the real history: this file never talks to the Rust side.
 import type { Source } from "./source";
-import type { ConnectionRow, ListenerRow, Settings } from "./types";
+import type { AlertRow, ConnectionRow, KnownApp, ListenerRow, Settings } from "./types";
 
 interface Script {
   path: string;
@@ -94,6 +94,47 @@ function toRow({ app, code, owner }: Demo, index: number): ConnectionRow {
   };
 }
 
+function demoAlerts(now: number): AlertRow[] {
+  const alert = (id: number, kind: AlertRow["kind"], title: string, text: string, path: string): AlertRow => ({
+    id,
+    kind,
+    title,
+    text,
+    path,
+    appId: id,
+    muted: false,
+    created: now - id * 47 * 60_000,
+  });
+  return [
+    alert(1, "newApp", "Tidepool Music.exe went online for the first time", "The publisher is Tidepool Streaming.", tidepool.path),
+    alert(2, "newScript", "node.exe ran a new script: kite-shop", "Mukhbir hasn't seen this script online before.", "C:\\Demo\\kite-shop\\server.js"),
+    alert(3, "signatureLost", "Pebble Notes.exe is no longer signed", "It was signed by Pebble Sync. Someone may have replaced the file.", pebble.path),
+  ];
+}
+
+function demoKnown(now: number): KnownApp[] {
+  const known = (id: number, { name, path, script }: App, publisher: string | null): KnownApp => ({
+    id,
+    name,
+    path,
+    signature: publisher ? "signed" : "unsigned",
+    publisher,
+    checkFailed: false,
+    scripts: script ? [`${script.package ?? "garden.py"} (${script.path})`] : [],
+    muted: false,
+    baseline: id > 3,
+    firstSeen: now,
+  });
+  return [
+    known(1, tidepool, "Tidepool Streaming"),
+    known(2, kite, "Example Foundation"),
+    known(3, pebble, null),
+    known(4, garden, "Example Foundation"),
+    known(5, lantern, "Lantern Project"),
+    known(6, paperboat, "Paperboat Hosting"),
+  ];
+}
+
 /** Every time a demo connection was open between two moments, in seconds. */
 function visits({ every, open = 0 }: Demo, index: number, from: number, to: number) {
   if (every === undefined) return [{ round: 0, start: from, end: Infinity }];
@@ -108,6 +149,9 @@ function visits({ every, open = 0 }: Demo, index: number, from: number, to: numb
 export function createDemo(clock: () => number = Date.now): Source {
   let begin = clock() - HEAD_START_MS;
   let settings: Settings = { home: HOME, flatMap: false, reduceMotion: null };
+
+  let alerts = demoAlerts(begin);
+  let known = demoKnown(begin);
 
   const all = () => {
     const now = clock();
@@ -128,7 +172,7 @@ export function createDemo(clock: () => number = Date.now): Source {
     live: () => {
       const open = all().filter((row) => row.ended === null);
       const connections = open.map((row) => ({ ...row, started: null })).sort(byName);
-      return Promise.resolve({ connections, listeners, hasLocations: true, historyProblem: null });
+      return Promise.resolve({ connections, listeners, hasLocations: true, historyProblem: null, alertCount: alerts.length, alertsWanted: 0 });
     },
     history: (text) => {
       const wanted = text.trim().toLowerCase();
@@ -140,6 +184,8 @@ export function createDemo(clock: () => number = Date.now): Source {
     },
     deleteEverything: () => {
       begin = clock();
+      alerts = [];
+      known = known.map((app) => ({ ...app, baseline: true, muted: false, firstSeen: begin }));
       return Promise.resolve();
     },
     settings: () => Promise.resolve(settings),
@@ -147,5 +193,18 @@ export function createDemo(clock: () => number = Date.now): Source {
       settings = next;
       return Promise.resolve();
     },
+    alerts: () => Promise.resolve({ alerts, known }),
+    dismissAlerts: (id) => {
+      alerts = alerts.filter((alert) => id !== null && alert.id !== id);
+      return Promise.resolve();
+    },
+    muteApp: (appId, muted) => {
+      alerts = alerts.map((alert) => (alert.appId === appId ? { ...alert, muted } : alert));
+      known = known.map((app) => (app.id === appId ? { ...app, muted } : app));
+      return Promise.resolve();
+    },
+    // Demo mode must not change what Windows does.
+    startWithWindows: () => Promise.resolve(null),
+    setStartWithWindows: () => Promise.resolve(),
   };
 }

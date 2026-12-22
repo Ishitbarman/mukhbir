@@ -106,8 +106,8 @@ function DeleteEverything({ source, onDeleted }: { source: Source; onDeleted: ()
   return (
     <div role="group" aria-label="Delete everything" className="bar">
       <span>
-        Delete all history, the list of apps and servers seen before, and your settings? This can't be undone. Apps that are online now
-        will be recorded again.
+        Delete all history, alerts, muted apps, the list of apps, publishers and servers seen before, and your settings?
+        This can't be undone. Apps that are online now will be recorded again, and count as known without an alert.
       </span>
       <button type="button" className="danger" disabled={step === "deleting"} onClick={() => void run()}>
         Yes, delete

@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
-use mukhbir_core::{HistoryPage, Settings};
-use tauri::State;
+use mukhbir_core::{Alerts, HistoryPage, Settings};
+use tauri::{AppHandle, State};
 
+use crate::autostart;
 use crate::monitor::{LiveView, Monitor};
 
 #[tauri::command(async)]
@@ -37,4 +38,31 @@ pub fn settings(monitor: State<'_, Arc<Monitor>>) -> Result<Settings, String> {
 #[tauri::command(async)]
 pub fn save_settings(monitor: State<'_, Arc<Monitor>>, settings: Settings) -> Result<(), String> {
     monitor.save_settings(settings)
+}
+
+#[tauri::command(async)]
+pub fn alerts(monitor: State<'_, Arc<Monitor>>) -> Result<Alerts, String> {
+    monitor.alerts()
+}
+
+/// Without an ID, it dismisses all of them.
+#[tauri::command(async)]
+pub fn dismiss_alerts(monitor: State<'_, Arc<Monitor>>, id: Option<i64>) -> Result<(), String> {
+    monitor.dismiss_alerts(id)
+}
+
+#[tauri::command(async)]
+pub fn mute_app(monitor: State<'_, Arc<Monitor>>, app_id: i64, muted: bool) -> Result<(), String> {
+    monitor.mute_app(app_id, muted)
+}
+
+/// `None` when this copy isn't installed.
+#[tauri::command(async)]
+pub fn start_with_windows(app: AppHandle) -> Result<Option<bool>, String> {
+    autostart::is_on(&app)
+}
+
+#[tauri::command(async)]
+pub fn set_start_with_windows(app: AppHandle, on: bool) -> Result<(), String> {
+    autostart::set(&app, on)
 }

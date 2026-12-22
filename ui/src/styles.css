@@ -257,3 +257,65 @@ dd {
 .quiet {
   color: var(--muted);
 }
+
+.badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--background);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cards {
+  margin: 0;
+  padding: 0 20px;
+  list-style: none;
+}
+
+.cards li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.cards li.serious {
+  border-color: var(--accent);
+}
+
+.cards li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cards p {
+  margin: 0;
+}
+
+.alerts details {
+  padding: 8px 20px;
+}
+
+.alerts summary {
+  cursor: pointer;
+}
+
+.alerts details p {
+  max-width: 75ch;
+}
+
+.alerts td {
+  vertical-align: top;
+}
+
+.alerts td .muted {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}

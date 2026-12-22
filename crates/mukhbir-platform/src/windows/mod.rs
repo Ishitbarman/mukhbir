@@ -5,6 +5,7 @@ mod details;
 mod processes;
 mod scripts;
 mod services;
+mod signature;
 mod table;
 mod tcp_table;
 mod udp_table;
@@ -12,9 +13,17 @@ mod udp_table;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mukhbir_core::{ProcessInfo, Script, Snapshot};
+use mukhbir_core::{ProcessInfo, Script, Signature, Snapshot};
 
-use crate::{Capture, CaptureError};
+use crate::{Capture, CaptureError, Signatures};
+
+pub struct WindowsSignatures;
+
+impl Signatures for WindowsSignatures {
+    fn read(&self, path: &str) -> Signature {
+        signature::read(path)
+    }
+}
 
 #[derive(Default)]
 pub struct WindowsCapture {
@@ -71,9 +80,12 @@ impl WindowsCapture {
         read_at: i64,
     ) -> Option<ProcessInfo> {
         let Some(details) = details::read(pid) else {
-            let is_host = mukhbir_core::ScriptHost::from_name(name).is_some();
+            let path = details::path_without_access(pid);
+            let name = file_name(path.as_deref(), name);
+            let is_host = mukhbir_core::ScriptHost::from_name(&name).is_some();
             return Some(ProcessInfo {
-                name: name.to_string(),
+                name,
+                path,
                 services,
                 script: if is_host {
                     Script::NeedsAdmin
@@ -86,15 +98,7 @@ impl WindowsCapture {
         if is_reused(details.started, read_at, now_ms()) {
             return None;
         }
-        // Taken from the path when we can, so that both always describe the same process.
-        let name = match details
-            .path
-            .as_deref()
-            .and_then(|path| path.rsplit('\\').next())
-        {
-            Some(file) => file.to_string(),
-            None => name.to_string(),
-        };
+        let name = file_name(details.path.as_deref(), name);
         let known = (pid, details.started);
         let script = match self.scripts.get(&known) {
             Some(script) => script.clone(),
@@ -112,6 +116,12 @@ impl WindowsCapture {
             script,
         })
     }
+}
+
+/// Taken from the path when we can, so that both always describe the same process.
+fn file_name(path: Option<&str>, name: &str) -> String {
+    let file = path.and_then(|path| path.rsplit('\\').next());
+    file.unwrap_or(name).to_string()
 }
 
 /// Windows reuses process IDs. A process that started after we read the connections can't be
@@ -140,6 +150,12 @@ mod tests {
         assert!(describe(now_ms()).is_some());
         // As if the connections were read long before this process existed.
         assert_eq!(describe(1000), None);
+    }
+
+    #[test]
+    fn the_name_always_belongs_to_the_path() {
+        assert_eq!(file_name(Some(r"C:\Demo\new.exe"), "old.exe"), "new.exe");
+        assert_eq!(file_name(None, "old.exe"), "old.exe");
     }
 
     #[test]

@@ -16,6 +16,7 @@
     "test:ui": "vitest run",
     "test:scripts": "node --test scripts/",
     "data": "node scripts/fetch-data.mjs",
+    "installer": "npm run data && tauri build --config src-tauri/tauri.installer.json",
     "tauri": "tauri"
   },
   "dependencies": {

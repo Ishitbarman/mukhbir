@@ -5,6 +5,11 @@ const COMMANDS: &[&str] = &[
     "delete_everything",
     "settings",
     "save_settings",
+    "alerts",
+    "dismiss_alerts",
+    "mute_app",
+    "start_with_windows",
+    "set_start_with_windows",
 ];
 
 fn main() {

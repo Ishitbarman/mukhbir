@@ -4,16 +4,17 @@
 
 Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your computer are online and where they connect.
 
-> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, and keeps a history. See [PLAN.md](PLAN.md) for what's next.
+> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, keeps a history, and tells you when something new goes online. See [PLAN.md](PLAN.md) for what's next.
 
 ## Privacy
 
 - Everything stays on your computer. There is no telemetry, no account and no server.
 - Mukhbir looks at connection details only, never at the contents of your traffic.
 - Country and network owner are looked up in a file on your computer, so nobody learns which addresses you contacted.
-- History is kept in one file in your local app data folder. Connections are deleted 90 days after they end. A list of which apps, scripts and servers were seen before is kept until you press **Delete everything**, so that later versions can tell what is new.
+- History is kept in one file in your local app data folder. Connections are deleted 90 days after they end. A list of which apps, scripts and servers were seen before is kept until you press **Delete everything**, so that Mukhbir can tell what is new.
 - Mukhbir reads the command line of programs like `node` and `python` to find the name of the script. It keeps the script's path and package name, never the rest of the command line.
 - The globe is drawn from a map inside the app. You choose your home country yourself, so Mukhbir never has to look up where you are.
+- To see who made an app, Mukhbir reads the signature in its file. It never contacts certificate servers.
 - It runs without admin rights.
 
 ## What it can't see yet
@@ -34,6 +35,18 @@ Connections without a known country are never drawn. They are counted in the cor
 
 The **Demo** button shows made-up connections, so you can take screenshots without sharing your own.
 
+## Alerts
+
+What is online the first time you start Mukhbir counts as known. Check that list on the **Alerts** page. After that, you get one alert when:
+
+- a new app goes online
+- a program like `node` runs a new script or package
+- an app you know has a different publisher, or its signature disappears
+
+Closing the window leaves Mukhbir running beside the clock. To stop it, right-click its icon and choose **Quit**. "Start with Windows" is on the Alerts page of an installed copy, and is off until you turn it on.
+
+Alerts can miss apps that are online for less than a second, and apps that use only UDP. The Alerts page lists the other limits.
+
 ## Run it from source
 
 You need Windows 10 or 11, [Node.js](https://nodejs.org) 26, [Rust](https://rustup.rs), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
@@ -44,6 +57,8 @@ npm run tauri dev
 ```
 
 The first start downloads two location files (18 MB) from [DB-IP](https://db-ip.com). Without them, everything works except countries and network owners. DB-IP keeps only recent months online, so if the download fails, run `npm run data -- --update`.
+
+To build an installer, run `npm run installer`. It ends up in `target/release/bundle/nsis`. It isn't signed, so Windows shows a warning when you open it. It needs admin rights once, to install into Program Files. Notifications carry Mukhbir's name only in an installed copy.
 
 ## Working on the code
 

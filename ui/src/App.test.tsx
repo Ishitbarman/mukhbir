@@ -4,14 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { LINE_STAYS_MS } from "./globe/look";
 import { row } from "./testing";
-import type { ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
+import type { Alerts, ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const other = row({ id: "2", title: "other.exe", appName: "other.exe", appPath: "C:\\other.exe", remotePort: 80 });
 
 function view(connections: ConnectionRow[], changes: Partial<LiveView> = {}): LiveView {
-  return { connections, listeners: [], hasLocations: true, historyProblem: null, ...changes };
+  return { connections, listeners: [], hasLocations: true, historyProblem: null, alertCount: 0, alertsWanted: 0, ...changes };
 }
 
 // What the Rust side answers. Tests change these.
@@ -20,6 +20,10 @@ const history = vi.fn<(text: string, hideHomeNetwork: boolean) => Promise<Histor
 const deleteEverything = vi.fn<() => Promise<null>>();
 const settings = vi.fn<() => Promise<Settings>>();
 const saveSettings = vi.fn<(settings: Settings) => Promise<null>>();
+
+const alerts = vi.fn<() => Promise<Alerts>>();
+/** Every other command, with what was sent along. */
+const sent = vi.fn<(command: string, args: unknown) => Promise<unknown>>();
 
 /** Lets time pass, and lets React show whatever changed. */
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -58,6 +62,8 @@ beforeEach(() => {
   deleteEverything.mockReset().mockResolvedValue(null);
   settings.mockReset().mockResolvedValue({ home: null, flatMap: false, reduceMotion: null });
   saveSettings.mockReset().mockResolvedValue(null);
+  alerts.mockReset().mockResolvedValue({ alerts: [], known: [] });
+  sent.mockReset().mockResolvedValue(null);
   // The test browser has no canvas and never changes size.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -72,6 +78,10 @@ beforeEach(() => {
     if (command === "delete_everything") return deleteEverything();
     if (command === "settings") return settings();
     if (command === "save_settings") return saveSettings((args as { settings: Settings }).settings);
+    if (command === "alerts") return alerts();
+    if (["dismiss_alerts", "mute_app", "start_with_windows", "set_start_with_windows"].includes(command)) {
+      return sent(command, args);
+    }
     throw new Error(`unknown command ${command}`);
   });
 });
@@ -512,4 +522,116 @@ test("says so when deleting fails", async () => {
   click("Yes, delete");
   await wait(0);
   expect(screen.getByRole("alert").textContent).toContain("disk error");
+});
+
+const scriptAlert: Alerts["alerts"][number] = {
+  id: 7,
+  kind: "newScript",
+  title: "node.exe ran a new script: a.js",
+  text: "Mukhbir hasn't seen this script online before.",
+  appId: 3,
+  path: "C:\\Demo\\a.js",
+  muted: false,
+  created: 1_800_000_000_000,
+};
+const knownApp: Alerts["known"][number] = {
+  id: 3,
+  name: "node.exe",
+  path: "C:\\Demo\\node.exe",
+  signature: "signed",
+  publisher: "Example Foundation",
+  checkFailed: false,
+  scripts: ["old.js (C:\\Demo\\old.js)"],
+  muted: false,
+  baseline: true,
+  firstSeen: 1_800_000_000_000,
+};
+
+async function openAlerts() {
+  await openGlobe();
+  click(/^Alerts/);
+  await wait(0);
+}
+
+test("shows the number of alerts, and lets you dismiss and mute", async () => {
+  live.mockResolvedValue(view([], { alertCount: 1 }));
+  alerts.mockResolvedValue({ alerts: [scriptAlert], known: [knownApp] });
+  await openAlerts();
+  expect(screen.getByRole("button", { name: /^Alerts/ }).textContent).toBe("Alerts1");
+  expect(screen.getByRole("heading", { name: scriptAlert.title })).toBeTruthy();
+  expect(screen.getByText("Example Foundation")).toBeTruthy();
+  expect(screen.getByText("From the start")).toBeTruthy();
+
+  click("Mute scripts from this program");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("mute_app", { appId: 3, muted: true });
+  click("Dismiss");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("dismiss_alerts", { id: 7 });
+  click("Dismiss all");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("dismiss_alerts", { id: null });
+});
+
+test("a new alert appears while the page is open", async () => {
+  await openAlerts();
+  expect(screen.getByText(/^Nothing new/)).toBeTruthy();
+  live.mockResolvedValue(view([], { alertCount: 1 }));
+  alerts.mockResolvedValue({ alerts: [scriptAlert], known: [] });
+  await wait(1000);
+  expect(screen.getByRole("heading", { name: scriptAlert.title })).toBeTruthy();
+});
+
+test("an alert is corrected when its publisher becomes known", async () => {
+  live.mockImplementation(() => Promise.resolve(view([], { alertCount: 1 })));
+  alerts.mockResolvedValue({ alerts: [{ ...scriptAlert, text: "Its signature couldn't be checked." }], known: [] });
+  await openAlerts();
+  alerts.mockResolvedValue({ alerts: [{ ...scriptAlert, text: "The publisher is Demo Ltd." }], known: [] });
+  await wait(1000);
+  expect(screen.getByText("The publisher is Demo Ltd.")).toBeTruthy();
+});
+
+test("clicking a notification opens the alerts, but only once", async () => {
+  await openGlobe();
+  live.mockResolvedValue(view([], { alertsWanted: 1 }));
+  await wait(1000);
+  expect(screen.getByText(/^Nothing new/)).toBeTruthy();
+  click("Live");
+  await wait(1000);
+  expect(screen.queryByText(/^Nothing new/)).toBeNull();
+});
+
+test("says when a signature couldn't be checked", async () => {
+  const unread = { ...knownApp, signature: "notChecked", publisher: null, checkFailed: true } as const;
+  alerts.mockResolvedValue({ alerts: [], known: [unread, { ...knownApp, id: 4, checkFailed: true }] });
+  await openAlerts();
+  expect(screen.getByText("Couldn't check")).toBeTruthy();
+  expect(screen.getByText("Example Foundation (couldn't check again)")).toBeTruthy();
+});
+
+test("a failed dismissal is reported", async () => {
+  alerts.mockResolvedValue({ alerts: [scriptAlert], known: [] });
+  sent.mockImplementation((command) =>
+    command === "dismiss_alerts" ? Promise.reject(new Error("disk full")) : Promise.resolve(null),
+  );
+  await openAlerts();
+  click("Dismiss");
+  await wait(0);
+  expect(screen.getByRole("alert").textContent).toContain("disk full");
+  await wait(3000); // The page reads the alerts again, which works.
+  expect(screen.getByRole("alert").textContent).toContain("disk full");
+});
+
+test("offers to start with Windows only when installed", async () => {
+  await openAlerts();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  cleanup();
+  sent.mockImplementation((command) => Promise.resolve(command === "start_with_windows" ? false : null));
+  await openAlerts();
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Start with Windows" });
+  expect(box.checked).toBe(false);
+  fireEvent.click(box);
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("set_start_with_windows", { on: true });
+  expect(box.checked).toBe(true);
 });
