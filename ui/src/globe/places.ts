@@ -16,7 +16,9 @@ export function placeOf(code: string | null): Place | undefined {
   return found && [found[0], found[1]];
 }
 
+export const countryName = (code: string) => NAMES.of(code) ?? code;
+
 /** Every country that can be picked as home, from A to Z. */
 export const COUNTRIES = [...PLACES.keys()]
-  .map((code) => ({ code, name: NAMES.of(code) ?? code }))
+  .map((code) => ({ code, name: countryName(code) }))
   .sort((a, b) => a.name.localeCompare(b.name));

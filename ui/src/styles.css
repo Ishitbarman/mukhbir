@@ -249,3 +249,11 @@ dt {
 dd {
   margin: 0 0 12px;
 }
+
+.bar label select {
+  max-width: 220px;
+}
+
+.quiet {
+  color: var(--muted);
+}

@@ -2,36 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { row } from "./testing";
 import type { ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-
-function row(changes: Partial<ConnectionRow> = {}): ConnectionRow {
-  return {
-    id: "1",
-    title: "demo.exe",
-    appName: "demo.exe",
-    appPath: "C:\\Demo\\demo.exe",
-    pid: 42,
-    services: [],
-    scriptStatus: "notAHost",
-    scriptPath: null,
-    scriptPackage: null,
-    remoteIp: "203.0.113.5",
-    remotePort: 443,
-    homeNetwork: false,
-    countryCode: "XE",
-    country: "Exampleland",
-    owner: "Example Networks",
-    asn: 65000,
-    domain: null,
-    domainSource: null,
-    state: "established",
-    started: null,
-    ended: null,
-    ...changes,
-  };
-}
 
 const other = row({ id: "2", title: "other.exe", appName: "other.exe", appPath: "C:\\other.exe", remotePort: 80 });
 
@@ -85,6 +59,7 @@ beforeEach(() => {
   saveSettings.mockReset().mockResolvedValue(null);
   // The test browser has no canvas and never changes size.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation((command, args) => {
@@ -103,6 +78,130 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+const germany = (id: string, changes: Partial<ConnectionRow> = {}) =>
+  row({ id, countryCode: "DE", country: "Germany", ...changes });
+const panel = () => screen.queryByRole("complementary");
+const home = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Home" });
+
+test("starts on the globe, and the list is one click away", async () => {
+  live.mockResolvedValue(view([germany("1"), germany("2"), other]));
+  await openGlobe();
+  expect(screen.getByRole("button", { name: /Germany/ }).textContent).toBe("Germany 2");
+  expect(screen.getByRole("button", { name: "1 unknown location" })).toBeTruthy();
+  click("Live");
+  expect(apps()).toHaveLength(3);
+});
+
+test("a line opens the same details as the list", async () => {
+  live.mockResolvedValue(view([germany("1"), germany("2", { title: "kite.exe" })]));
+  await openGlobe();
+  click(/Germany/);
+  expect(panel()?.textContent).toContain("2 open connections");
+  click(/kite.exe/);
+  const fromGlobe = panel()?.textContent;
+  // The details stay open on the way to the list.
+  click("Live");
+  expect(panel()?.textContent).toBe(fromGlobe);
+  click("Close");
+  click("kite.exe");
+  expect(panel()?.textContent).toBe(fromGlobe);
+});
+
+test("a line with one connection goes straight to its details", async () => {
+  live.mockResolvedValueOnce(view([germany("1")])).mockResolvedValue(view([]));
+  await openGlobe();
+  click(/Germany/);
+  expect(panel()?.textContent).toContain("StateConnected");
+  await wait(1000);
+  expect(panel()?.textContent).toContain("StateClosed");
+  click("Close");
+  expect(panel()?.textContent).toContain("No open connections any more.");
+});
+
+test("a closed line stays for a moment, then goes", async () => {
+  live.mockResolvedValueOnce(view([germany("1")])).mockResolvedValue(view([]));
+  await openGlobe();
+  await wait(1000);
+  expect(screen.getByRole("button", { name: /Germany/ }).textContent).toBe("Germany closed");
+  await wait(7000);
+  expect(screen.queryByRole("button", { name: /Germany/ })).toBeNull();
+});
+
+test("shows the connections of one line in the list", async () => {
+  live.mockResolvedValue(view([germany("1"), germany("2"), other, row({ id: "3", homeNetwork: true, countryCode: null, country: null })]));
+  await openGlobe();
+  click(/Germany/);
+  click("Show in the list");
+  expect(apps()).toHaveLength(2);
+  click("Globe");
+  click("1 on your network");
+  click("Close");
+  click("Show in the list");
+  expect(apps()).toHaveLength(1);
+});
+
+test("asks for a home, and remembers it", async () => {
+  await openGlobe();
+  expect(screen.getByText(/Choose your home country/)).toBeTruthy();
+  fireEvent.change(home(), { target: { value: "NZ" } });
+  await wait(0);
+  expect(screen.queryByText(/Choose your home country/)).toBeNull();
+  expect(saveSettings).toHaveBeenLastCalledWith({ home: "NZ", flatMap: false, reduceMotion: null });
+  fireEvent.click(screen.getByLabelText("Flat map"));
+  expect(saveSettings).toHaveBeenLastCalledWith({ home: "NZ", flatMap: true, reduceMotion: null });
+});
+
+test("the globe works even when choices can't be saved", async () => {
+  settings.mockRejectedValue("no database");
+  saveSettings.mockRejectedValue("no database");
+  await openGlobe();
+  fireEvent.change(home(), { target: { value: "NZ" } });
+  await wait(0);
+  expect(home().value).toBe("NZ");
+  expect(screen.getByRole("alert").textContent).toContain("won't be remembered: no database");
+});
+
+test("demo mode never shows, asks for or deletes real data", async () => {
+  live.mockResolvedValue(view([row({ title: "secret.exe" }), germany("2", { title: "secret.exe" })]));
+  settings.mockResolvedValue({ home: "NZ", flatMap: false, reduceMotion: null });
+  await openGlobe();
+  click("Demo");
+  await wait(0);
+  vi.mocked(invoke).mockClear();
+  expect(home().value).toBe("PT");
+  expect(screen.getByText("Demo: made-up connections")).toBeTruthy();
+  for (const tab of ["Live", "History", "UDP", "Globe"]) {
+    click(tab);
+    await wait(1500);
+    expect(document.body.textContent).not.toContain("secret.exe");
+    expect(screen.getByText("Demo")).toBeTruthy();
+  }
+  fireEvent.change(home(), { target: { value: "FR" } });
+  click("History");
+  await wait(200);
+  click(/Delete everything/);
+  click("Yes, delete");
+  await wait(1500);
+  expect(vi.mocked(invoke)).not.toHaveBeenCalled();
+
+  click("Leave demo");
+  await wait(0);
+  expect(home().value).toBe("NZ");
+  expect(screen.queryByText("Demo: made-up connections")).toBeNull();
+  click("Live");
+  expect(apps()).toEqual(["secret.exe", "secret.exe"]);
+});
+
+test("deleting everything also forgets the home", async () => {
+  settings.mockResolvedValue({ home: "NZ", flatMap: true, reduceMotion: true });
+  await openHistory();
+  click(/Delete everything/);
+  click("Yes, delete");
+  await wait(200);
+  click("Globe");
+  expect(home().value).toBe("");
 });
 
 test("shows who is connected to where", async () => {

@@ -4,7 +4,7 @@
 
 Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your computer are online and where they connect.
 
-> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows a live list of TCP connections and keeps a history. See [PLAN.md](PLAN.md) for what's next.
+> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, and keeps a history. See [PLAN.md](PLAN.md) for what's next.
 
 ## Privacy
 
@@ -13,6 +13,7 @@ Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your co
 - Country and network owner are looked up in a file on your computer, so nobody learns which addresses you contacted.
 - History is kept in one file in your local app data folder. Connections are deleted 90 days after they end. A list of which apps, scripts and servers were seen before is kept until you press **Delete everything**, so that later versions can tell what is new.
 - Mukhbir reads the command line of programs like `node` and `python` to find the name of the script. It keeps the script's path and package name, never the rest of the command line.
+- The globe is drawn from a map inside the app. You choose your home country yourself, so Mukhbir never has to look up where you are.
 - It runs without admin rights.
 
 ## What it can't see yet
@@ -24,6 +25,14 @@ Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your co
 - Windows hides the path and script of some system programs unless an app has admin rights.
 
 [PLAN.md](PLAN.md) has the full list of limits.
+
+## The globe
+
+Each line goes from your home country to a country your apps are connected to. The number counts the open connections. Click a line, dot or name to see them. Drag to turn the globe, and scroll to zoom.
+
+Connections without a known country are never drawn. They are counted in the corner instead. Lines end at the middle of a country, not at the real server.
+
+The **Demo** button shows made-up connections, so you can take screenshots without sharing your own.
 
 ## Run it from source
 
@@ -53,4 +62,4 @@ This repo has checks that stop private details, such as real IP addresses, from 
 
 ## Licence
 
-[Apache-2.0](LICENSE). The location data is from DB-IP. See [THIRD_PARTY.md](THIRD_PARTY.md).
+[Apache-2.0](LICENSE). The location data is from DB-IP, and the map is from Natural Earth. See [THIRD_PARTY.md](THIRD_PARTY.md).

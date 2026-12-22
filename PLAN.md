@@ -30,7 +30,7 @@ Mukhbir never reads the contents of traffic, and nothing it records leaves your 
 
 ## 2. Recommended stack
 
-**Tauri 2 + Rust, with TypeScript, React and globe.gl for the interface, and SQLite for storage.**
+**Tauri 2 + Rust, with TypeScript, React and our own canvas drawing for the globe, and SQLite for storage.**
 
 | | **Tauri + Rust (recommended)** | Electron + Node | Python + psutil + pywebview |
 |---|---|---|---|
@@ -38,7 +38,7 @@ Mukhbir never reads the contents of traffic, and nothing it records leaves your 
 | App size | Small. It [uses the system's web view](https://v2.tauri.app/start/). | Large. It [embeds Chromium and Node.js](https://www.electronjs.org/docs/latest/). | Medium to large, as it bundles Python |
 | Live Windows events (ETW) | Good: [`ferrisetw`](https://github.com/n4r1b/ferrisetw), or Windows APIs directly | Needs a native add-on | Possible, but awkward |
 | Small admin helper | A natural fit: one small program | Needs a second language | Bundles a second Python runtime |
-| Globe | WebGL. Linux is the [weak spot](https://v2.tauri.app/develop/debug/linux-graphics/). | Most consistent | Same limits as Tauri |
+| Globe | Web view drawing. Linux is the [weak spot](https://v2.tauri.app/develop/debug/linux-graphics/). | Most consistent | Same limits as Tauri |
 | Antivirus false alarms | Possible while unsigned | Possible while unsigned | A [known PyInstaller problem](https://github.com/pyinstaller/pyinstaller/blob/develop/.github/ISSUE_TEMPLATE/antivirus.md) |
 | Your learning curve | Highest | Lowest | Low |
 
@@ -55,7 +55,7 @@ Mukhbir never reads the contents of traffic, and nothing it records leaves your 
 | [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite) (8 MB) | CC BY 4.0, credit required | Country |
 | [DB-IP ASN Lite](https://db-ip.com/db/download/ip-to-asn-lite) (9.3 MB) | CC BY 4.0, credit required | Network owner |
 | [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) map shapes | Public domain | Globe and country centre points |
-| Tauri, [globe.gl](https://github.com/vasturiano/globe.gl), React, `ferrisetw` | MIT, or MIT/Apache-2.0 | App |
+| Tauri, React, `ferrisetw` | MIT, or MIT/Apache-2.0 | App |
 
 - Country Lite has no coordinates, so lines end at the **centre of a country**. City Lite has approximate ones but is 119.5 MB, so it's a possible later download.
 - CI will check every dependency's licence with `cargo-deny` and an npm licence check.
@@ -154,7 +154,7 @@ Command lines can contain passwords or tokens. Mukhbir keeps only the script's l
 ```
             NORMAL RIGHTS                                ADMIN RIGHTS
 ┌────────────────────────────────────┐         (only when needed, after a UAC prompt)
-│ Interface: React + globe.gl        │
+│ Interface: React + canvas globe    │
 │ list · globe · alerts · reports    │
 └──────────────┬─────────────────────┘
                │ Tauri commands (no web server, no open port)
@@ -227,7 +227,7 @@ mukhbir/
 |---|---|---|---|
 | **Connection list** | IP Helper table. No admin. Easy. *No UDP destinations, and misses short connections.* | `/proc`. No root for your own apps. Easy. *Other users' apps lack names.* | `lsof`/`libproc`. No root for your own apps. Medium. *Same limits.* |
 | **Domains** | ETW DNS events. Admin. Medium. *Misses browser encrypted DNS.* | eBPF. Capabilities. Hard. *Same.* | Hidden at launch: needs a Network Extension |
-| **Globe** | WebGL. No admin. Medium. | WebGL. *Some graphics drivers fail, so we add a flat map.* | WebGL. Medium. |
+| **Globe** | 2D canvas, with a flat map as an option. No admin. Medium. | Same. *Still to be tested with different graphics drivers.* | Same. |
 | **First alerts** | Shared code. No admin. Easy. *Misses apps that polling misses.* | Shared code. Easy. | Shared code. Easy. |
 | **Block and undo** | Windows Firewall. Admin. Medium. *Applies to a whole program.* | Hidden at launch: no simple per-app rule. nfqueue later, hard. | Hidden: needs a Network Extension and a paid Apple account |
 | **Install Watch** | ETW. Admin. Hard. | eBPF. Capabilities. Hard. | Hidden at launch: snapshots miss too much |
@@ -308,7 +308,10 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 3. Animate a line for each new connection, and merge lines to the same place.
 4. Click a line to open the details panel from M1.
 5. Limit the number of lines, pause when hidden, and add a reduced-motion setting.
-6. Add a flat-map fallback.
+6. Add a flat map as an option.
+7. Add a demo mode with made-up connections, clearly labelled "Demo", for screenshots and the README GIF.
+
+**Changed while building:** we draw the globe ourselves instead of using globe.gl. globe.gl adds styles in a way that our security rules block, needs WebGL, and is a large library. The land is a grid of dots, so there are no borders on the map.
 
 **Done when**
 - The PowerShell test command from M1 draws a line within 2 seconds. A browser isn't a fair test, because it may use QUIC, which needs admin recording to see.
@@ -316,7 +319,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 - With the window minimised, CPU use in Task Manager stays near zero.
 - With Wi-Fi off, the globe still loads.
 
-**You'll learn:** WebGL basics, coordinates, rendering performance.
+**You'll learn:** canvas drawing, coordinates, rendering performance.
 **Your change:** choose the line colours and how long each line stays.
 **Main risk:** slow drawing on integrated graphics. Task 5 deals with that. Locations can also mislead: a "US" address may be served from another country, so the interface says "approximate".
 
@@ -416,7 +419,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 - **Installer:** polish the NSIS installer from M3 and M4.
 - **Automated builds:** pushing a version tag makes GitHub Actions build, test and draft a release with checksums. You publish it by hand.
 - **Updates:** Tauri's updater [requires signed updates, and this can't be turned off](https://v2.tauri.app/plugin/updater/). Checking for updates contacts GitHub, so Mukhbir asks first. **Back up the signing key offline.** If it's lost, installed copies can't be updated.
-- **Repo pages:** README with a demo GIF recorded **in the virtual machine**, a privacy page, limits, licence, credits for DB-IP and `SECURITY.md`.
+- **Repo pages:** README with a demo GIF recorded **in demo mode**, a privacy page, limits, licence, credits for DB-IP and `SECURITY.md`.
 
 **Code signing**
 
@@ -485,7 +488,7 @@ Nothing real from your laptop goes into commits, commit messages, test files, pu
 - **Real results stay in this terminal.** Pull requests say only whether each manual check passed.
 - **CI prints no connection lists.** Even on GitHub's machines, tests report counts and pass or fail.
 - **An automatic check before each commit and push** looks for your username, computer name, home folder and database files. The private words it looks for stay in a file that git ignores. CI runs a second check for any IP outside the approved ranges.
-- **Screenshots and the demo GIF** come from the virtual machine, with a made-up user name.
+- **Screenshots and the demo GIF** come from demo mode, which shows only made-up connections.
 - CodeRabbit receives the code changes it reviews, so this check runs before it too.
 
 **Quality gate for every milestone, and for both M1 pull requests**
@@ -511,7 +514,7 @@ Every bug gets a test that fails before the fix. I'll show you the real output, 
 | **Misuse of admin rights** | The helper has a short fixed command list, checks every request itself, and exits when done. It can't run programs or edit other rules. It lives in Program Files. |
 | **Another program talking to the helper** | The pipe has a random name, allows only your account, rejects remote computers and checks that the caller is Mukhbir. Windows' [default pipe settings let everyone read](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights), so we set our own. |
 | **Websites reaching a local server** | There isn't one. The interface also blocks all outside pages and requests. |
-| **Malicious names in the interface** | Names appear as plain text, never as HTML. Long names are cut and hidden direction-changing characters are made visible. Globe labels get the same treatment, because globe.gl labels can accept HTML. |
+| **Malicious names in the interface** | Names appear as plain text, never as HTML. Long names are cut and hidden direction-changing characters are made visible. Globe labels get the same treatment. |
 | **Fake app or package names** | The path and publisher appear beside the name, and unsigned apps are marked. Scripts are identified by location as well as package name. |
 | **A trusted app swapped for another** | A changed publisher or missing signature triggers a new alert (M3). |
 | **Database tampering** | The database is never trusted for admin actions. Undo checks the real firewall rule first. Malware running as you could still edit history, and we say so. |
