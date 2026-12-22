@@ -20,6 +20,12 @@ interface Props {
 export function BlockPanel({ source, rowId, onShowBlocked }: Props) {
   const [step, setStep] = useState<Step>({ name: "idle" });
   const isGone = useRef(false);
+  const rule = useRef<HTMLElement>(null);
+  const isShowing = step.name === "showing";
+  // The rule is the point of this step, and it can be below the edge of the window.
+  useEffect(() => {
+    if (isShowing) rule.current?.scrollIntoView();
+  }, [isShowing]);
   useEffect(() => {
     isGone.current = false;
     return () => void (isGone.current = true);
@@ -66,7 +72,7 @@ export function BlockPanel({ source, rowId, onShowBlocked }: Props) {
   }
   const { preview, isAsking, problem } = step;
   return (
-    <section className="block" aria-label={`Block ${preview.app}`}>
+    <section ref={rule} className="block" aria-label={`Block ${preview.app}`}>
       <h2>Block {preview.app}?</h2>
       <p>Mukhbir will add this rule to Windows Firewall, and nothing else:</p>
       <RuleFacts rule={preview.rule} />

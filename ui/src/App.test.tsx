@@ -68,7 +68,8 @@ beforeEach(() => {
   sent.mockReset().mockResolvedValue(null);
   blocked = [];
   canChange = true;
-  // The test browser has no canvas and never changes size.
+  // The test browser has no canvas, and never scrolls or changes size.
+  Element.prototype.scrollIntoView = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });

@@ -192,4 +192,35 @@ mod tests {
         let unblock = request(&Change::Unblock(id.clone())).unwrap();
         assert_eq!(words(&unblock), ["unblock", id.as_str()]);
     }
+
+    /// Only for throwaway computers, from a folder in Program Files, with the helper beside it.
+    #[test]
+    #[ignore = "changes the real firewall"]
+    fn starts_the_helper_and_reads_its_answer() {
+        let allowed = std::env::var("MUKHBIR_CHANGE_FIREWALL");
+        assert_eq!(allowed.as_deref(), Ok("1"));
+        let firewall = WindowsFirewall;
+        assert!(firewall.can_change());
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("copy & of 'curl' मुखबिर.exe");
+        std::fs::copy(r"C:\Windows\System32\curl.exe", &file).unwrap();
+        let program = firewall.program(file.to_str().unwrap()).unwrap();
+        let id = firewall.new_id().unwrap();
+        let rule = Rule::block(&id, &program);
+
+        firewall.change(&Change::Block(rule.clone()), 0).unwrap();
+        assert_eq!(firewall.blocks().unwrap(), [rule.clone()]);
+        assert_eq!(
+            firewall.change(&Change::Block(rule), 0),
+            Err(ChangeError::Refused(Outcome::NotOurs)),
+            "the same name can't be used twice"
+        );
+        let undo = Change::Unblock(id);
+        firewall.change(&undo, 0).unwrap();
+        assert_eq!(firewall.blocks().unwrap(), []);
+        assert_eq!(
+            firewall.change(&undo, 0),
+            Err(ChangeError::Refused(Outcome::NotOurs))
+        );
+    }
 }

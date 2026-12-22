@@ -185,7 +185,8 @@ mukhbir/
 │  ├─ mukhbir-core/            shared: identity, history, geo, alerts, reports
 │  ├─ mukhbir-platform/        the three interfaces
 │  │  └─ src/windows/          the only implementation for now
-│  ├─ mukhbir-ipc/             messages between app and helper (M4)
+│  ├─ mukhbir-ipc/             messages between app and helper (M5)
+│  ├─ mukhbir-firewall/        our rules, and the checks before each change (M4)
 │  └─ mukhbir-helper/          admin program (M4)
 ├─ src-tauri/                  desktop window, tray, commands
 ├─ ui/                         React + TypeScript
