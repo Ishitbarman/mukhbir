@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The window can list connections and nothing else",
+  "description": "The window can see connections and history, delete the history, and nothing else",
   "windows": ["main"],
-  "permissions": ["allow-list-connections"]
+  "permissions": ["allow-live-view", "allow-search-history", "allow-delete-everything"]
 }

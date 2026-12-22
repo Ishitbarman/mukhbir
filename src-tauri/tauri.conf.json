@@ -12,8 +12,8 @@
     "windows": [
       {
         "title": "Mukhbir",
-        "width": 900,
-        "height": 640,
+        "width": 1160,
+        "height": 720,
         "minWidth": 520,
         "minHeight": 360,
         "backgroundColor": "#0b1014"

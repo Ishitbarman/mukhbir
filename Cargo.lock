@@ -1740,8 +1740,10 @@ version = "0.1.0"
 dependencies = [
  "mukhbir-core",
  "mukhbir-platform",
+ "serde",
  "tauri",
  "tauri-build",
+ "tempfile",
 ]
 
 [[package]]
@@ -1761,7 +1763,10 @@ name = "mukhbir-platform"
 version = "0.1.0"
 dependencies = [
  "mukhbir-core",
+ "serde",
+ "serde_json",
  "sysinfo",
+ "tempfile",
  "thiserror 2.0.21",
  "windows 0.101.0",
 ]

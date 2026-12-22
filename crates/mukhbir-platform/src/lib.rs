@@ -1,11 +1,9 @@
-//! The only crate that asks the operating system about connections.
+//! The only crate that asks the operating system about apps and connections.
 //!
 //! The rest of the app uses the [`Capture`] trait, so adding Linux or macOS later means
 //! adding one more implementation here.
 
-use std::collections::HashMap;
-
-use mukhbir_core::TcpConnection;
+use mukhbir_core::Snapshot;
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -26,18 +24,16 @@ pub enum CaptureError {
     Unsupported,
 }
 
-/// Reads the connections that are open right now.
-pub trait Capture: Send + Sync {
-    fn tcp_connections(&self) -> Result<Vec<TcpConnection>, CaptureError>;
-
-    /// The program name of every running process, by process ID.
-    fn process_names(&self) -> Result<HashMap<u32, String>, CaptureError>;
+/// Reads what is open right now.
+pub trait Capture: Send {
+    /// It may remember details between calls, so that it doesn't read them again each second.
+    fn snapshot(&mut self) -> Result<Snapshot, CaptureError>;
 }
 
 /// The implementation for the system we're running on.
 pub fn system_capture() -> Box<dyn Capture> {
     #[cfg(windows)]
-    return Box::new(windows::WindowsCapture);
+    return Box::new(windows::WindowsCapture::default());
     #[cfg(not(windows))]
     return Box::new(unsupported::UnsupportedCapture);
 }
