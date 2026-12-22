@@ -41,7 +41,7 @@ function view(connections: ConnectionRow[], changes: Partial<LiveView> = {}): Li
 
 // What the Rust side answers. Tests change these.
 const live = vi.fn<() => Promise<LiveView | null>>();
-const history = vi.fn<(text: string) => Promise<HistoryPage>>();
+const history = vi.fn<(text: string, hideHomeNetwork: boolean) => Promise<HistoryPage>>();
 const deleteEverything = vi.fn<() => Promise<null>>();
 
 /** Lets time pass, and lets React show whatever changed. */
@@ -77,7 +77,10 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation((command, args) => {
     if (command === "live_view") return live();
-    if (command === "search_history") return history((args as { text: string }).text);
+    if (command === "search_history") {
+      const { text, hideHomeNetwork } = args as { text: string; hideHomeNetwork: boolean };
+      return history(text, hideHomeNetwork);
+    }
     if (command === "delete_everything") return deleteEverything();
     throw new Error(`unknown command ${command}`);
   });
@@ -278,6 +281,25 @@ test("searches the history once typing stops, and ignores late answers", async (
   await wait(0);
   expect(history.mock.calls.map(([text]) => text)).toEqual(["", "old", "new"]);
   expect(apps()).toEqual(["other.exe"]);
+});
+
+test("asks the history itself to hide the home network", async () => {
+  await openHistory();
+  fireEvent.click(screen.getByLabelText("Hide my own network"));
+  await wait(200);
+  expect(history.mock.calls).toEqual([
+    ["", false],
+    ["", true],
+  ]);
+});
+
+test("deleted rows disappear at once", async () => {
+  history.mockResolvedValueOnce({ rows: [row({ state: null })], more: false });
+  await openHistory();
+  click(/Delete everything/);
+  click("Yes, delete");
+  await wait(0);
+  expect(screen.queryByText("demo.exe")).toBeNull();
 });
 
 test("deletes everything only after a second click", async () => {

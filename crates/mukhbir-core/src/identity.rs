@@ -10,7 +10,7 @@ pub fn app_key(process: &ProcessInfo) -> String {
     match &process.path {
         Some(path) => format!("path:{}", without_versions(path)),
         // A bare name proves much less than a path, so the two never match each other.
-        None => format!("name:{}", process.name.to_lowercase()),
+        None => format!("name:{}", process.name.to_ascii_lowercase()),
     }
 }
 
@@ -27,7 +27,9 @@ pub fn script_key(process: &ProcessInfo) -> Option<String> {
 
 /// Replaces version numbers in folder names with `*`, which can't be part of a Windows path.
 fn without_versions(path: &str) -> String {
-    let path = path.to_lowercase().replace('/', "\\");
+    // Only A to Z. Other alphabets have letters that lowercase to the same one, but that
+    // Windows treats as different.
+    let path = path.to_ascii_lowercase().replace('/', "\\");
     let (folders, file) = path.rsplit_once('\\').unwrap_or(("", &path));
     let mut result = String::new();
     let mut parent = "";
@@ -140,5 +142,12 @@ mod tests {
         assert_ne!(vite, key(r"C:\a\vite.js", Some("other")));
         assert_ne!(vite, key(r"C:\a\vite.js", None));
         assert_eq!(script_key(&app(r"C:\node\node.exe")), None);
+    }
+
+    #[test]
+    fn lookalike_letters_do_not_match_a_known_app() {
+        // The Kelvin sign turns into an ordinary "k" when lowercased, but Windows treats the
+        // two as different files.
+        assert!(!same_app("C:\\Kite\\demo.exe", "C:\\\u{212A}ite\\demo.exe"));
     }
 }

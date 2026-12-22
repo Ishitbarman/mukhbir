@@ -53,10 +53,14 @@ pub fn script_argument(host: ScriptHost, args: &[String]) -> Option<&str> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match host {
         ScriptHost::Node => node(&args),
-        ScriptHost::Bun => {
-            let args = args.strip_prefix(&["run"]).unwrap_or(&args);
-            plain_first(args)
-        }
+        // The word `run` is optional, and flags can come before it.
+        ScriptHost::Bun => match plain_first(&args)? {
+            "run" => {
+                let run = args.iter().position(|arg| *arg == "run")?;
+                plain_first(&args[run + 1..])
+            }
+            script => Some(script),
+        },
         ScriptHost::Deno => plain_first(args.strip_prefix(&["run"])?),
         ScriptHost::Python => python(&args),
         ScriptHost::WindowsPowerShell => powershell(&args, false),
@@ -74,6 +78,9 @@ fn after_flags<'a>(args: &[&'a str], with_value: &[&str], alone: &[&str]) -> Opt
     while let Some(arg) = args.next() {
         if !arg.starts_with('-') {
             return Some(arg);
+        }
+        if arg.starts_with("--eval=") || arg.starts_with("--print=") {
+            return None; // Typed-in code, so what follows isn't the script.
         }
         if with_value.contains(arg) {
             args.next()?;
@@ -293,6 +300,8 @@ mod tests {
             ),
             ("node.exe", &["--max-old-space-size=4096", "a.js"], "a.js"),
             ("bun.exe", &["run", "a.ts"], "a.ts"),
+            ("bun.exe", &["a.ts", "run"], "a.ts"),
+            ("bun.exe", &["--watch", "run", "a.ts"], "a.ts"),
             ("deno.exe", &["run", "--allow-net", "a.ts"], "a.ts"),
             (
                 "python.exe",
@@ -324,6 +333,9 @@ mod tests {
             ("node.exe", &["-e", "secret"][..]),
             ("node.exe", &["--eval", "secret"]),
             ("node.exe", &["-p", "secret"]),
+            ("node.exe", &["--eval=secret", "a.js"]),
+            ("node.exe", &["--print=secret", "a.js"]),
+            ("bun.exe", &["--eval=secret", "a.js"]),
             ("node.exe", &["-"]),
             ("node.exe", &[]),
             ("deno.exe", &["eval", "secret"]),

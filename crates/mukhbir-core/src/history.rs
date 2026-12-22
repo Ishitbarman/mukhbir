@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::identity::{app_key, script_key};
 use crate::view::described;
-use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script};
+use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, TcpConnection};
 
 /// Connections are deleted this many days after they end.
 pub const KEEP_DAYS: i64 = 90;
@@ -17,7 +17,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often "still open" is saved. Saving it every second would wear the disk for nothing.
 const SAVE_EVERY_MS: i64 = 30 * 1000;
 const PAGE_SIZE: usize = 200;
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const PROTOCOL: &str = "tcp";
 const SOURCE: &str = "poll";
 
@@ -44,24 +44,19 @@ impl From<rusqlite::Error> for HistoryError {
     }
 }
 
-/// What makes a connection the same one as a second ago. The state isn't part of it. The
-/// process start time is, because Windows reuses process IDs.
+/// The process and the two ends of a connection. No two open connections share these.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct Identity {
+struct Ends {
     pid: u32,
-    process_started: i64,
     local: String,
     remote_ip: String,
     remote_port: u16,
 }
 
-impl Identity {
-    fn of(observed: &Observed) -> Self {
-        let connection = &observed.connection;
-        let started = observed.process.as_ref().and_then(|info| info.started);
+impl Ends {
+    fn of(connection: &TcpConnection) -> Self {
         Self {
             pid: connection.pid,
-            process_started: started.unwrap_or(0),
             local: connection.local.to_string(),
             remote_ip: connection.remote.ip().to_canonical().to_string(),
             remote_port: connection.remote.port(),
@@ -69,16 +64,58 @@ impl Identity {
     }
 }
 
+/// A connection that was open the last time we looked.
 #[derive(Clone, Copy)]
 struct OpenRow {
     id: i64,
     last_seen: i64,
+    process: Known,
+}
+
+/// How much we know about the process behind a connection.
+#[derive(Clone, Copy)]
+struct Known {
+    /// 0 when unknown.
+    started: i64,
+    detail: Detail,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Detail {
+    Nothing,
+    Some,
+    All,
+}
+
+impl Known {
+    fn of(process: Option<&ProcessInfo>) -> Self {
+        let started = process.and_then(|info| info.started).unwrap_or(0);
+        let script_status = process.map(|info| info.script.status());
+        Self::new(started, script_status)
+    }
+
+    /// `script_status` is `None` when there is no process.
+    fn new(started: i64, script_status: Option<&str>) -> Self {
+        let detail = match script_status {
+            None => Detail::Nothing,
+            Some("needsAdmin") => Detail::Some,
+            Some(_) if started == 0 => Detail::Some,
+            Some(_) => Detail::All,
+        };
+        Self { started, detail }
+    }
+
+    /// Windows reuses process IDs, so two different start times mean two processes. An unknown
+    /// one proves nothing: a connection can outlive its process for a moment.
+    fn may_be_same_process(self, other: Self) -> bool {
+        self.started == other.started || self.started == 0 || other.started == 0
+    }
 }
 
 pub struct History {
     database: Connection,
     /// The connections that were open the last time we looked.
-    open: HashMap<Identity, OpenRow>,
+    open: HashMap<Ends, OpenRow>,
     last_saved: i64,
     next_cleanup: i64,
 }
@@ -117,35 +154,48 @@ impl History {
     /// Saves what is open right now. Connections that were open before and are missing from
     /// `observed` have ended. Don't call this when reading the connections failed.
     pub fn record(&mut self, observed: &[Observed], now: i64) -> Result<(), HistoryError> {
-        let current: HashMap<Identity, &Observed> = observed
+        let current: HashMap<Ends, &Observed> = observed
             .iter()
-            .map(|item| (Identity::of(item), item))
+            .map(|item| (Ends::of(&item.connection), item))
             .collect();
         let save_open = now - self.last_saved >= SAVE_EVERY_MS;
         let clean_up = now >= self.next_cleanup;
+        let mut deleted = 0;
 
         let transaction = self
             .database
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
-        // Changes are made on a copy, so a failed save leaves nothing half done.
-        let mut open = self.open.clone();
-        open.retain(|identity, _| current.contains_key(identity));
-        for (identity, row) in &self.open {
-            if !current.contains_key(identity) {
+        // Changes are made on a new list, so a failed save leaves nothing half done.
+        let mut open = HashMap::new();
+        for (ends, row) in &self.open {
+            let is_same = |item: &&Observed| {
+                Known::of(item.process.as_ref()).may_be_same_process(row.process)
+            };
+            if current.get(ends).is_some_and(is_same) {
+                open.insert(ends.clone(), *row);
+            } else {
                 // It ended some time after we last saw it. The laptop may have slept since.
-                transaction
-                    .prepare_cached(
-                        "UPDATE connections SET last_seen = ?1, ended = ?1 WHERE id = ?2",
-                    )?
-                    .execute(params![row.last_seen, row.id])?;
+                end(&transaction, *row)?;
             }
         }
-        for (identity, item) in current {
-            let id = match open.get(&identity) {
-                Some(row) => row.id,
-                None => insert(&transaction, &identity, item, now)?,
+        for (ends, item) in current {
+            let known = Known::of(item.process.as_ref());
+            let mut row = match open.get(&ends) {
+                Some(row) => *row,
+                None => OpenRow {
+                    id: insert(&transaction, &ends, item, now)?,
+                    last_seen: now,
+                    process: Known::of(None),
+                },
             };
-            open.insert(identity, OpenRow { id, last_seen: now });
+            if let Some(process) = &item.process
+                && known.detail > row.process.detail
+            {
+                save_process(&transaction, row.id, process, now)?;
+                row.process = known;
+            }
+            row.last_seen = now;
+            open.insert(ends, row);
         }
         if save_open {
             transaction.execute(
@@ -154,7 +204,7 @@ impl History {
             )?;
         }
         if clean_up {
-            transaction.execute(
+            deleted = transaction.execute(
                 "DELETE FROM connections WHERE ended < ?1",
                 [now - KEEP_DAYS * DAY_MS],
             )?;
@@ -168,11 +218,14 @@ impl History {
         if clean_up {
             self.next_cleanup = now + DAY_MS;
         }
+        if deleted > 0 {
+            self.empty_log()?;
+        }
         Ok(())
     }
 
     /// The newest connections whose details contain `text`.
-    pub fn search(&self, text: &str) -> Result<HistoryPage, HistoryError> {
+    pub fn search(&self, text: &str, hide_home_network: bool) -> Result<HistoryPage, HistoryError> {
         // `%` and `_` are wildcards in SQL, but the user means them literally.
         let escaped = text
             .trim()
@@ -180,26 +233,32 @@ impl History {
             .replace('%', "\\%")
             .replace('_', "\\_");
         let mut query = self.database.prepare_cached(
-            "SELECT c.*, a.name AS app_name, a.path AS app_path,
-                    s.path AS script_path, s.package AS script_package
+            "SELECT c.*, a.name AS app_name, s.package AS script_package
              FROM connections c
              LEFT JOIN apps a ON a.id = c.app_id
              LEFT JOIN scripts s ON s.id = c.script_id
-             WHERE concat_ws(char(10), a.name, a.path, s.path, s.package, c.services, c.pid,
+             WHERE concat_ws(char(10), a.name, c.app_path, c.script_path, s.package, c.services, c.pid,
                              c.remote_ip, c.remote_port, c.domain, c.country, c.owner)
                    LIKE ?1 ESCAPE '\\'
-             ORDER BY c.started DESC, c.id DESC
-             LIMIT ?2",
+             ORDER BY c.started DESC, c.id DESC",
         )?;
-        let mut rows = query
-            .query_map(
-                params![format!("%{escaped}%"), PAGE_SIZE as i64 + 1],
-                to_row,
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        let more = rows.len() > PAGE_SIZE;
-        rows.truncate(PAGE_SIZE);
-        Ok(HistoryPage { rows, more })
+        let mut page = HistoryPage {
+            rows: Vec::new(),
+            more: false,
+        };
+        // Rows are read one by one, so hidden ones don't use up the page.
+        for row in query.query_map([format!("%{escaped}%")], to_row)? {
+            let row = row?;
+            if hide_home_network && row.home_network {
+                continue;
+            }
+            if page.rows.len() == PAGE_SIZE {
+                page.more = true;
+                break;
+            }
+            page.rows.push(row);
+        }
+        Ok(page)
     }
 
     /// Deletes everything, including the permanent "first seen" list. Connections that are
@@ -211,8 +270,13 @@ impl History {
         )?;
         transaction.commit()?;
         self.open.clear();
-        // Shrink the file, then empty the write-ahead log, which can still hold the old rows.
+        // Shrinks the file.
         self.database.execute_batch("VACUUM;")?;
+        self.empty_log()
+    }
+
+    /// SQLite saves changes to a log first, and deleted rows can still be in it.
+    fn empty_log(&self) -> Result<(), HistoryError> {
         self.database
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
@@ -228,52 +292,61 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
     if version < 1 {
         transaction.execute_batch(include_str!("history.sql"))?;
     }
+    if version < 2 {
+        transaction.execute_batch(include_str!("history_2.sql"))?;
+    }
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;
     Ok(())
 }
 
 /// Connections that were open when Mukhbir last closed. Some may still be.
-fn still_open(database: &Connection) -> Result<HashMap<Identity, OpenRow>, HistoryError> {
+fn still_open(database: &Connection) -> Result<HashMap<Ends, OpenRow>, HistoryError> {
     let mut query = database.prepare(
-        "SELECT pid, process_started, local_address, remote_ip, remote_port, id, last_seen
-         FROM connections WHERE ended IS NULL",
+        "SELECT pid, local_address, remote_ip, remote_port, id, last_seen, process_started,
+                iif(app_id IS NULL, NULL, script_status)
+         FROM connections WHERE ended IS NULL ORDER BY id",
     )?;
     let rows = query.query_map([], |row| {
-        let identity = Identity {
+        let ends = Ends {
             pid: row.get(0)?,
-            process_started: row.get(1)?,
-            local: row.get(2)?,
-            remote_ip: row.get(3)?,
-            remote_port: row.get(4)?,
+            local: row.get(1)?,
+            remote_ip: row.get(2)?,
+            remote_port: row.get(3)?,
         };
+        let script_status: Option<String> = row.get(7)?;
         let open = OpenRow {
-            id: row.get(5)?,
-            last_seen: row.get(6)?,
+            id: row.get(4)?,
+            last_seen: row.get(5)?,
+            process: Known::new(row.get(6)?, script_status.as_deref()),
         };
-        Ok((identity, open))
+        Ok((ends, open))
     })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut open = HashMap::new();
+    for row in rows.collect::<Result<Vec<_>, _>>()? {
+        // Early test versions could save one connection twice. Keep the newest one open.
+        if let Some(older) = open.insert(row.0, row.1) {
+            end(database, older)?;
+        }
+    }
+    Ok(open)
 }
 
+fn end(database: &Connection, row: OpenRow) -> Result<(), HistoryError> {
+    database
+        .prepare_cached("UPDATE connections SET last_seen = ?1, ended = ?1 WHERE id = ?2")?
+        .execute(params![row.last_seen, row.id])?;
+    Ok(())
+}
+
+/// Saves a new connection, without its process. `save_process` adds that.
 fn insert(
     transaction: &Transaction,
-    identity: &Identity,
+    ends: &Ends,
     observed: &Observed,
     now: i64,
 ) -> Result<i64, HistoryError> {
-    let mut app_id = None;
-    let mut script_id = None;
-    let mut services = "[]".to_string();
-    let mut script_status = Script::NotAHost.status();
-    if let Some(process) = &observed.process {
-        let app: i64 = save_app(transaction, process, now)?;
-        app_id = Some(app);
-        script_id = save_script(transaction, process, app, now)?;
-        services = serde_json::to_string(&process.services).expect("text always converts to JSON");
-        script_status = process.script.status();
-    }
-    see(transaction, "ip", &identity.remote_ip, now)?;
+    see(transaction, "ip", &ends.remote_ip, now)?;
     if let Some((domain, _)) = &observed.domain {
         see(transaction, "domain", &domain.to_lowercase(), now)?;
     }
@@ -281,22 +354,19 @@ fn insert(
     transaction
         .prepare_cached(
             "INSERT INTO connections (
-                app_id, script_id, script_status, services, pid, process_started, protocol,
-                local_address, remote_ip, remote_port, domain, domain_source, country_code,
-                country, owner, asn, started, last_seen, source
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17, ?18)",
+                script_status, services, process_started, pid, protocol, local_address, remote_ip,
+                remote_port, domain, domain_source, country_code, country, owner, asn, started,
+                last_seen, source
+             ) VALUES (
+                'notAHost', '[]', 0, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13
+             )",
         )?
         .execute(params![
-            app_id,
-            script_id,
-            script_status,
-            services,
-            identity.pid,
-            identity.process_started,
+            ends.pid,
             PROTOCOL,
-            identity.local,
-            identity.remote_ip,
-            identity.remote_port,
+            ends.local,
+            ends.remote_ip,
+            ends.remote_port,
             observed.domain.as_ref().map(|(name, _)| name),
             observed.domain.as_ref().map(|(_, source)| source),
             location.country_code,
@@ -307,6 +377,39 @@ fn insert(
             SOURCE,
         ])?;
     Ok(transaction.last_insert_rowid())
+}
+
+/// Adds what we know about the process. Some of it can arrive after the connection.
+fn save_process(
+    transaction: &Transaction,
+    connection_id: i64,
+    process: &ProcessInfo,
+    now: i64,
+) -> Result<(), HistoryError> {
+    let app_id = save_app(transaction, process, now)?;
+    let script_id = save_script(transaction, process, app_id, now)?;
+    let script_path = match &process.script {
+        Script::Identified { path, .. } => Some(path),
+        _ => None,
+    };
+    let services = serde_json::to_string(&process.services).expect("text always converts to JSON");
+    transaction
+        .prepare_cached(
+            "UPDATE connections SET app_id = ?1, app_path = ?2, script_id = ?3, script_path = ?4,
+                script_status = ?5, services = ?6, process_started = ?7
+             WHERE id = ?8",
+        )?
+        .execute(params![
+            app_id,
+            process.path,
+            script_id,
+            script_path,
+            process.script.status(),
+            services,
+            process.started.unwrap_or(0),
+            connection_id,
+        ])?;
+    Ok(())
 }
 
 fn save_app(

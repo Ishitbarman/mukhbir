@@ -18,8 +18,9 @@ pub fn live_view(monitor: State<'_, Arc<Monitor>>) -> Result<Option<LiveView>, S
 pub fn search_history(
     monitor: State<'_, Arc<Monitor>>,
     text: String,
+    hide_home_network: bool,
 ) -> Result<HistoryPage, String> {
-    monitor.search(&text)
+    monitor.search(&text, hide_home_network)
 }
 
 /// The window asks "are you sure?" first.

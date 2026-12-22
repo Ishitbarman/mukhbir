@@ -44,7 +44,7 @@ fn node_script(pid: u32, remote: &str) -> Observed {
 }
 
 fn all(history: &History) -> Vec<ConnectionRow> {
-    history.search("").unwrap().rows
+    history.search("", false).unwrap().rows
 }
 
 /// (kind, first seen) for everything in the permanent list.
@@ -109,14 +109,11 @@ fn delete_everything_also_clears_first_seen() {
 
     assert_eq!(all(&history), []);
     assert_eq!(first_seen(&history), []);
-    for file in std::fs::read_dir(folder.path()).unwrap() {
-        let bytes = std::fs::read(file.unwrap().path()).unwrap();
-        for deleted in ["203.0.113.5", "demo.js", "Exampleland"] {
-            let found = bytes
-                .windows(deleted.len())
-                .any(|part| part == deleted.as_bytes());
-            assert!(!found, "{deleted} is still in a file");
-        }
+    for deleted in ["203.0.113.5", "demo.js", "Exampleland"] {
+        assert!(
+            !is_in_a_file(&folder, deleted),
+            "{deleted} is still in a file"
+        );
     }
     // The app is still online, so it comes back as something new.
     history.record(&open, NOW + 1000).unwrap();
@@ -187,13 +184,13 @@ fn a_restart_continues_open_connections_and_closes_the_rest() {
     let mut history = open(&folder);
     history.record(&[stays], NOW + DAY_MS).unwrap();
 
-    let rows = history.search("203.0.113.5").unwrap().rows;
+    let rows = history.search("203.0.113.5", false).unwrap().rows;
     assert_eq!(
         (rows.len(), rows[0].started, rows[0].ended),
         (1, Some(NOW), None)
     );
     // It ended while Mukhbir was closed, so the last sighting is the best we know.
-    let rows = history.search("203.0.113.6").unwrap().rows;
+    let rows = history.search("203.0.113.6", false).unwrap().rows;
     assert_eq!((rows.len(), rows[0].ended), (1, Some(NOW)));
 }
 
@@ -267,7 +264,7 @@ fn search_treats_wildcards_and_sql_as_plain_text() {
     history
         .record(&[node_script(1, "203.0.113.5:443")], NOW)
         .unwrap();
-    let count = |text: &str| history.search(text).unwrap().rows.len();
+    let count = |text: &str| history.search(text, false).unwrap().rows.len();
     for found in [
         "EXAMPLELAND",
         " demo.js ",
@@ -291,10 +288,10 @@ fn search_returns_the_newest_and_says_when_there_are_more() {
         let item = node_script(1, &format!("203.0.113.5:{port}"));
         history.record(&[item], NOW + index).unwrap();
     }
-    let page = history.search("").unwrap();
+    let page = history.search("", false).unwrap();
     assert_eq!((page.rows.len(), page.more), (PAGE_SIZE, true));
     assert_eq!(page.rows[0].remote_port, 1000 + PAGE_SIZE as u16);
-    assert!(!history.search("1000").unwrap().more);
+    assert!(!history.search("1000", false).unwrap().more);
 }
 
 #[test]
@@ -330,4 +327,155 @@ fn refuses_a_file_it_does_not_understand_and_leaves_it_alone() {
             .unwrap()
             .starts_with("this is not")
     );
+}
+
+#[test]
+fn old_connections_keep_the_path_they_were_made_from() {
+    let (_folder, mut history) = new_history();
+    let version = |pid, version: &str| {
+        let mut item = node_script(pid, "203.0.113.5:443");
+        let process = item.process.as_mut().unwrap();
+        process.path = Some(format!(r"C:\node\{version}\node.exe"));
+        process.script = Script::Identified {
+            path: format!(r"C:\work\{version}\demo.js"),
+            package: None,
+        };
+        item
+    };
+    history.record(&[version(1, "1.0")], NOW).unwrap();
+    history.record(&[version(2, "2.0")], NOW + 1000).unwrap();
+
+    let rows = all(&history);
+    let paths: Vec<_> = rows
+        .iter()
+        .map(|row| row.app_path.as_deref().unwrap())
+        .collect();
+    assert_eq!(paths, [r"C:\node\2.0\node.exe", r"C:\node\1.0\node.exe"]);
+    assert_eq!(rows[1].script_path.as_deref(), Some(r"C:\work\1.0\demo.js"));
+    // It is still one app, not two.
+    assert_eq!(first_seen(&history).len(), 3);
+}
+
+#[test]
+fn upgrades_a_version_1_file_without_losing_anything() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("history.db");
+    let database = Connection::open(&file).unwrap();
+    database
+        .execute_batch(include_str!("../history.sql"))
+        .unwrap();
+    database
+        .execute_batch(
+            r"INSERT INTO apps VALUES (1, 'path:x', 'node.exe', 'C:\node\node.exe');
+              INSERT INTO scripts VALUES (1, 'x', 1, 'C:\work\demo.js', 'demo');
+              INSERT INTO first_seen VALUES ('app', 'path:x', 5, 'poll');
+              INSERT INTO connections (app_id, script_id, script_status, services, pid,
+                  process_started, protocol, local_address, remote_ip, remote_port, started,
+                  last_seen, ended, source)
+              VALUES (1, 1, 'identified', '[]', 1, 0, 'tcp', '', '203.0.113.5', 443, 5, 6, 6, 'poll');
+              PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    // An early test version could leave the same connection open twice.
+    database
+        .execute_batch(
+            "INSERT INTO connections (script_status, services, pid, process_started, protocol,
+                 local_address, remote_ip, remote_port, started, last_seen, source)
+             VALUES ('notAHost', '[]', 2, 0, 'tcp', '', '203.0.113.6', 443, 1, 2, 'poll'),
+                    ('notAHost', '[]', 2, 9, 'tcp', '', '203.0.113.6', 443, 3, 4, 'poll');",
+        )
+        .unwrap();
+    drop(database);
+
+    for _ in 0..2 {
+        let history = open(&folder);
+        let rows = all(&history);
+        assert_eq!(rows[0].title, "node: demo");
+        assert_eq!(rows[0].app_path.as_deref(), Some(r"C:\node\node.exe"));
+        assert_eq!(rows[0].script_path.as_deref(), Some(r"C:\work\demo.js"));
+        assert_eq!(first_seen(&history), [("app".to_string(), 5)]);
+        let twice: Vec<_> = rows[1..].iter().map(|row| row.ended).collect();
+        assert_eq!(twice, [None, Some(2)]);
+    }
+}
+
+#[test]
+fn cleaned_up_connections_are_gone_from_every_file() {
+    let (folder, mut history) = new_history();
+    let started = NOW - 91 * DAY_MS;
+    history
+        .record(&[node_script(1, "203.0.113.5:443")], started)
+        .unwrap();
+    history.record(&[], started + 1000).unwrap();
+    history.record(&[], NOW).unwrap();
+    // The app and the address stay in the permanent list, but not where it was.
+    assert!(!is_in_a_file(&folder, "Exampleland"));
+}
+
+fn is_in_a_file(folder: &TempDir, text: &str) -> bool {
+    std::fs::read_dir(folder.path()).unwrap().any(|file| {
+        let bytes = std::fs::read(file.unwrap().path()).unwrap();
+        bytes
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    })
+}
+
+#[test]
+fn an_app_that_closes_first_does_not_split_its_connection() {
+    let (_folder, mut history) = new_history();
+    let mut item = node_script(1, "203.0.113.5:443");
+    history.record(&[item.clone()], NOW).unwrap();
+    // Windows can keep a closing connection for a while after its process has ended.
+    item.process = None;
+    history.record(&[item], NOW + 1000).unwrap();
+    history.record(&[], NOW + 2000).unwrap();
+
+    let rows = all(&history);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "node: demo");
+    assert_eq!(
+        (rows[0].started, rows[0].ended),
+        (Some(NOW), Some(NOW + 1000))
+    );
+}
+
+#[test]
+fn details_that_arrive_late_are_added() {
+    let (folder, mut history) = new_history();
+    let full = node_script(1, "203.0.113.5:443");
+    let mut without_script = full.clone();
+    without_script.process.as_mut().unwrap().script = Script::NeedsAdmin;
+    let mut nothing = full.clone();
+    nothing.process = None;
+
+    history.record(&[nothing], NOW).unwrap();
+    history.record(&[without_script], NOW + 1000).unwrap();
+    assert_eq!(all(&history)[0].title, "node: script needs admin to see");
+    drop(history);
+    let mut history = open(&folder);
+    history.record(&[full], NOW + 2000).unwrap();
+
+    let rows = all(&history);
+    assert_eq!((rows.len(), rows[0].started), (1, Some(NOW)));
+    assert_eq!(rows[0].title, "node: demo");
+    assert_eq!(rows[0].script_path.as_deref(), Some(r"C:\work\demo.js"));
+    assert_eq!(first_seen(&history).len(), 3);
+}
+
+#[test]
+fn hiding_the_home_network_still_finds_older_connections() {
+    let (_folder, mut history) = new_history();
+    history
+        .record(&[node_script(1, "203.0.113.5:443")], NOW)
+        .unwrap();
+    let home = std::net::Ipv4Addr::new(10, 0, 0, 1);
+    for index in 1..=PAGE_SIZE as i64 {
+        let item = node_script(1, &format!("{home}:{}", 1000 + index));
+        history.record(&[item], NOW + index).unwrap();
+    }
+    assert!(history.search("", false).unwrap().more);
+    let page = history.search("", true).unwrap();
+    assert_eq!((page.rows.len(), page.more), (1, false));
+    assert_eq!(page.rows[0].remote_ip, "203.0.113.5");
 }

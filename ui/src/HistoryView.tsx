@@ -24,7 +24,7 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
   useEffect(() => {
     let isOld = false;
     const timer = setTimeout(() => {
-      invoke<HistoryPage>("search_history", { text: search }).then(
+      invoke<HistoryPage>("search_history", { text: search, hideHomeNetwork }).then(
         (page) => !isOld && setResult({ status: "ready", page }),
         (error: unknown) => !isOld && setResult({ status: "failed", message: String(error) }),
       );
@@ -34,9 +34,9 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
       isOld = true;
       clearTimeout(timer);
     };
-  }, [search, version]);
+  }, [search, hideHomeNetwork, version]);
 
-  const rows = result.status === "ready" ? result.page.rows.filter((row) => !(hideHomeNetwork && row.homeNetwork)) : [];
+  const rows = result.status === "ready" ? result.page.rows : [];
 
   return (
     <>
@@ -46,6 +46,7 @@ export function HistoryView({ search, hideHomeNetwork, groupByApp, selectedId, o
         </button>
         <DeleteEverything
           onDeleted={() => {
+            setResult({ status: "loading" }); // The old rows no longer exist.
             refresh();
             onDeleted();
           }}

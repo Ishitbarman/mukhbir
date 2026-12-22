@@ -16,31 +16,28 @@ use windows::core::HSTRING;
 
 const MAX_PACKAGE_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FOLDERS_UP: usize = 8;
+const MAX_LINKS: usize = 32;
 
-/// `started` is the start time we already know, in milliseconds since 1970.
-pub fn identify(name: &str, pid: u32, started: i64) -> Script {
+/// `started` is the start time we already know, in milliseconds since 1970. `None` means that
+/// it couldn't be read this time, so it's worth trying again.
+pub fn identify(name: &str, pid: u32, started: i64) -> Option<Script> {
     let Some(host) = ScriptHost::from_name(name) else {
-        return Script::NotAHost;
+        return Some(Script::NotAHost);
     };
     let pid = Pid::from_u32(pid);
-    let Ok(mut system) = System::new() else {
-        return Script::NotIdentified;
-    };
+    let mut system = System::new().ok()?;
     let what = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_cwd(UpdateKind::Always);
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, what);
-    let Some(process) = system.process(pid) else {
-        return Script::NotIdentified;
-    };
+    let process = system.process(pid)?;
     // The process ID may belong to another program by now.
     if process.start_time() as i64 != started / 1000 {
-        return Script::NotIdentified;
+        return None;
     }
-    let Some((_program, args)) = process.cmd().split_first() else {
-        return Script::NeedsAdmin;
-    };
-    find(host, args, process.cwd())
+    // Empty when Windows refuses, or when the process has only just started.
+    let (_program, args) = process.cmd().split_first()?;
+    Some(find(host, args, process.cwd()))
 }
 
 fn find(host: ScriptHost, args: &[OsString], folder: Option<&Path>) -> Script {
@@ -66,9 +63,48 @@ fn existing_file(arg: &str, folder: Option<&Path>) -> Option<PathBuf> {
         None if Path::new(arg).is_absolute() => PathBuf::from(arg),
         None => return None,
     };
+    // `C:a.js` depends on a folder we can't know.
+    if !joined.is_absolute() {
+        return None;
+    }
     // This only rewrites the text, for example to remove `..`. It doesn't touch the disk.
     let path = std::path::absolute(joined).ok()?;
-    (is_on_a_local_drive(&path) && path.is_file()).then_some(path)
+    follow_links(&path)?.is_file().then_some(path)
+}
+
+/// Where `path` really is, or `None` if any part of it leads to another computer.
+///
+/// Opening a path follows its links, and a link can point to a network share. So each link is
+/// read, which doesn't visit its target, and the target is checked before going on.
+fn follow_links(path: &Path) -> Option<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        if !is_on_a_local_drive(&path) {
+            return None;
+        }
+        // From the drive down, so everything above the part we look at is already checked.
+        let parts: Vec<&Path> = path.ancestors().collect();
+        let link = parts
+            .into_iter()
+            .rev()
+            .find_map(|part| Some((part, std::fs::read_link(part).ok()?)));
+        let Some((link, target)) = link else {
+            return Some(path);
+        };
+        let rest = path.strip_prefix(link).ok()?;
+        path = link_target(link, &target)?.join(rest);
+    }
+    None
+}
+
+fn link_target(link: &Path, target: &Path) -> Option<PathBuf> {
+    // Windows often writes link targets as `\\?\C:\folder`.
+    let text = target.to_str()?;
+    let target = match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => Path::new(rest),
+        _ => target,
+    };
+    std::path::absolute(link.parent()?.join(target)).ok()
 }
 
 /// Must be checked before touching the path. Just looking at `\\server\share\a.js` would make
@@ -100,14 +136,15 @@ fn package_name(host: ScriptHost, script: &Path) -> Option<String> {
     if !host.uses_npm_packages() {
         return None;
     }
-    script
+    // npm and pnpm link packages into place, so look around the real file.
+    follow_links(script)?
         .ancestors()
         .skip(1)
         .take(MAX_FOLDERS_UP)
         // Above this folder is a different package: the one that installed this one.
         .take_while(|folder| !folder.ends_with("node_modules"))
         .find_map(|folder| {
-            let path = folder.join("package.json");
+            let path = follow_links(&folder.join("package.json"))?;
             // A pipe or a device could make us wait for ever.
             if !path.is_file() {
                 return None;
@@ -180,7 +217,40 @@ mod tests {
         write(folder.path(), "folder/a.js", "");
         assert_eq!(identified(&["my-secret-token"], folder.path()), None);
         assert_eq!(identified(&["folder"], folder.path()), None);
+        assert_eq!(identified(&["C:Cargo.toml"], folder.path()), None);
         assert_eq!(identified(&["-e", "folder/a.js"], folder.path()), None);
+    }
+
+    #[test]
+    fn follows_links_on_this_computer() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            folder.path(),
+            "store/vite/package.json",
+            r#"{"name": "vite"}"#,
+        );
+        write(folder.path(), "store/vite/cli.js", "");
+        // A junction, which is what npm and pnpm create. It needs no admin rights.
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J", "linked", r"store\vite"])
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        let found = identified(&["linked/cli.js"], folder.path());
+        assert_eq!(found, Some(("cli.js".into(), Some("vite".into()))));
+    }
+
+    #[test]
+    fn a_link_to_another_computer_is_refused() {
+        let link = Path::new(r"C:\demo\link");
+        let leads_to_local =
+            |target: &str| is_on_a_local_drive(&link_target(link, Path::new(target)).unwrap());
+        assert!(leads_to_local(r"\\?\C:\other"));
+        assert!(leads_to_local(r"..\other"));
+        for target in [r"\\server\share", r"\\?\UNC\server\share", r"\\.\pipe\demo"] {
+            assert!(!leads_to_local(target), "{target}");
+        }
     }
 
     #[test]

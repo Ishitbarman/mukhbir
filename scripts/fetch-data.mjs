@@ -22,8 +22,15 @@ export function recentMonths(now) {
   return [0, 1].map((back) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7));
 }
 
+/** Only a real month can end up in the address, whatever is in versions.json. */
+export function address(source, month) {
+  const parts = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (!parts) throw new Error("the month in versions.json isn't valid");
+  return `https://download.db-ip.com/free/${source}-${Number(parts[1])}-${parts[2]}.mmdb.gz`;
+}
+
 async function download(source, month) {
-  const response = await fetch(`https://download.db-ip.com/free/${source}-${month}.mmdb.gz`, {
+  const response = await fetch(address(source, month), {
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw new Error(`DB-IP answered ${response.status} for ${source} ${month}`);
@@ -59,7 +66,7 @@ async function update() {
       const contents = await Promise.all(names.map((name) => download(FILES[name], month)));
       names.forEach((name, index) => save(name, contents[index]));
       const checksums = Object.fromEntries(names.map((name, index) => [name, sha256(contents[index])]));
-      writeFileSync(PINS, `${JSON.stringify({ month, sha256: checksums }, null, 2)}\n`);
+      save("versions.json", `${JSON.stringify({ month, sha256: checksums }, null, 2)}\n`);
       console.log(`Pinned location data ${month}.`);
       return;
     } catch (error) {

@@ -25,9 +25,10 @@ pub struct WindowsCapture {
 
 impl Capture for WindowsCapture {
     fn snapshot(&mut self) -> Result<Snapshot, CaptureError> {
+        // Taken first, so that a process that starts while we read counts as too new.
+        let read_at = now_ms();
         let connections = tcp_table::connections()?;
         let listeners = udp_table::listeners()?;
-        let read_at = now_ms();
 
         let owners: HashSet<u32> = connections
             .iter()
@@ -82,7 +83,7 @@ impl WindowsCapture {
                 ..Default::default()
             });
         };
-        if is_reused(details.started, read_at) {
+        if is_reused(details.started, read_at, now_ms()) {
             return None;
         }
         // Taken from the path when we can, so that both always describe the same process.
@@ -94,11 +95,15 @@ impl WindowsCapture {
             Some(file) => file.to_string(),
             None => name.to_string(),
         };
-        let script = self
-            .scripts
-            .entry((pid, details.started))
-            .or_insert_with(|| scripts::identify(&name, pid, details.started))
-            .clone();
+        let known = (pid, details.started);
+        let script = match self.scripts.get(&known) {
+            Some(script) => script.clone(),
+            None => match scripts::identify(&name, pid, details.started) {
+                Some(script) => self.scripts.entry(known).or_insert(script).clone(),
+                // Not remembered, so we try again next time.
+                None => Script::NeedsAdmin,
+            },
+        };
         Some(ProcessInfo {
             name,
             path: details.path,
@@ -111,8 +116,9 @@ impl WindowsCapture {
 
 /// Windows reuses process IDs. A process that started after we read the connections can't be
 /// the one that owned them, so its name would be wrong.
-fn is_reused(started: i64, connections_read_at: i64) -> bool {
-    started > connections_read_at
+fn is_reused(started: i64, connections_read_at: i64, now: i64) -> bool {
+    // A start time in the future only means that someone set the clock back.
+    connections_read_at < started && started <= now
 }
 
 fn now_ms() -> i64 {
@@ -134,5 +140,12 @@ mod tests {
         assert!(describe(now_ms()).is_some());
         // As if the connections were read long before this process existed.
         assert_eq!(describe(1000), None);
+    }
+
+    #[test]
+    fn setting_the_clock_back_does_not_hide_running_apps() {
+        assert!(!is_reused(9000, 1000, 1001));
+        assert!(is_reused(1001, 1000, 1001));
+        assert!(!is_reused(999, 1000, 1001));
     }
 }

@@ -58,10 +58,15 @@ impl Monitor {
     }
 
     fn check(&self, capture: &mut dyn Capture, locations: &Locations, now: i64) {
+        // Held for the whole look. Otherwise "Delete everything" could finish in the middle, and
+        // we would then save a connection from before it.
+        let mut history = lock(&self.history);
+        // Taken first, so that a slow look counts as old news.
+        let at = Instant::now();
         let view = match capture.snapshot() {
             Ok(snapshot) => {
                 let observed = observe(&snapshot, locations);
-                let saved = match &mut *lock(&self.history) {
+                let saved = match &mut *history {
                     Ok(history) => history
                         .record(&observed, now)
                         .map_err(|error| error.to_string()),
@@ -77,7 +82,6 @@ impl Monitor {
             // Nothing is saved here. A failed look doesn't mean that connections have ended.
             Err(error) => Err(error.to_string()),
         };
-        let at = Instant::now();
         *lock(&self.latest) = Some(Latest { view, at });
     }
 
@@ -92,10 +96,12 @@ impl Monitor {
         }
     }
 
-    pub fn search(&self, text: &str) -> Result<HistoryPage, String> {
+    pub fn search(&self, text: &str, hide_home_network: bool) -> Result<HistoryPage, String> {
         let history = lock(&self.history);
         let history = history.as_ref().map_err(Clone::clone)?;
-        history.search(text).map_err(|error| error.to_string())
+        history
+            .search(text, hide_home_network)
+            .map_err(|error| error.to_string())
     }
 
     pub fn delete_everything(&self) -> Result<(), String> {
@@ -171,7 +177,7 @@ mod tests {
         assert_eq!(view.connections[0].title, "demo.exe");
         assert_eq!(view.history_problem, None);
         assert!(!view.has_locations);
-        assert_eq!(monitor.search("demo").unwrap().rows.len(), 1);
+        assert_eq!(monitor.search("demo", false).unwrap().rows.len(), 1);
     }
 
     #[test]
@@ -182,11 +188,11 @@ mod tests {
         capture.broken = true;
         check(&monitor, &mut capture, NOW + 1000);
         assert!(monitor.live().is_err());
-        assert_eq!(monitor.search("").unwrap().rows[0].ended, None);
+        assert_eq!(monitor.search("", false).unwrap().rows[0].ended, None);
 
         capture.broken = false;
         check(&monitor, &mut capture, NOW + 2000);
-        let rows = monitor.search("").unwrap().rows;
+        let rows = monitor.search("", false).unwrap().rows;
         assert_eq!((rows.len(), rows[0].started), (1, Some(NOW)));
     }
 
@@ -201,7 +207,7 @@ mod tests {
         let view = monitor.live().unwrap().unwrap();
         assert_eq!(view.connections.len(), 1);
         assert!(view.history_problem.is_some());
-        assert!(monitor.search("").is_err());
+        assert!(monitor.search("", false).is_err());
         assert!(monitor.delete_everything().is_err());
     }
 
@@ -220,10 +226,10 @@ mod tests {
         let mut capture = capture();
         check(&monitor, &mut capture, NOW);
         monitor.delete_everything().unwrap();
-        assert_eq!(monitor.search("").unwrap().rows, []);
+        assert_eq!(monitor.search("", false).unwrap().rows, []);
         check(&monitor, &mut capture, NOW + 1000);
         assert_eq!(
-            monitor.search("").unwrap().rows[0].started,
+            monitor.search("", false).unwrap().rows[0].started,
             Some(NOW + 1000)
         );
     }

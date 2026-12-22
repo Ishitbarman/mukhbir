@@ -320,6 +320,7 @@ A small throwaway program that you run as admin. It answers these questions, and
 **Tasks**
 1. Build a basic unsigned installer. Tauri's Windows notifications [work only for installed apps](https://v2.tauri.app/plugin/notification/), and you get a proper app for daily use.
 2. Finish the app identity rules and read each app's publisher and signature. Check signatures offline, so Mukhbir doesn't contact certificate servers.
+   An app counts as known only if we could read its path. A name alone, such as `svchost.exe`, proves nothing, because any program can use it.
 3. Start with a baseline: every app and script in your history, plus those online at first launch. Show this list so you can check it. Everything after that triggers an alert, with no silent learning period.
 4. Alert once per new app, and once per new script or package, even when its program is already known.
 5. Alert again when a known app looks different:
