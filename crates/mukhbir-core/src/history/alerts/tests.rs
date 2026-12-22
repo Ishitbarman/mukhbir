@@ -7,8 +7,9 @@ const NOW: i64 = 1_800_000_000_000;
 const MINUTE: i64 = 60 * 1000;
 
 struct Fixture {
-    folder: TempDir,
+    // Closed before its folder is deleted, because Windows keeps open files.
     history: History,
+    folder: TempDir,
     now: i64,
 }
 
