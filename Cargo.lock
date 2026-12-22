@@ -2006,8 +2006,10 @@ name = "mukhbir"
 version = "0.1.0"
 dependencies = [
  "mukhbir-core",
+ "mukhbir-firewall",
  "mukhbir-platform",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -2050,6 +2052,7 @@ name = "mukhbir-platform"
 version = "0.1.0"
 dependencies = [
  "mukhbir-core",
+ "mukhbir-firewall",
  "serde",
  "serde_json",
  "sysinfo",

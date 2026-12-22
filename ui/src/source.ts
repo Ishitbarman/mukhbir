@@ -1,6 +1,6 @@
 // Where the window gets its data. Demo mode swaps this one object, so every tab changes at once.
 import { invoke } from "@tauri-apps/api/core";
-import type { Alerts, HistoryPage, LiveView, Settings } from "./types";
+import type { Alerts, BlockedApps, BlockPreview, HistoryPage, LiveView, Settings } from "./types";
 
 export interface Source {
   /** null until the first look has finished. */
@@ -13,6 +13,12 @@ export interface Source {
   /** null dismisses all of them. */
   dismissAlerts: (id: number | null) => Promise<unknown>;
   muteApp: (appId: number, muted: boolean) => Promise<unknown>;
+  blockedApps: () => Promise<BlockedApps>;
+  /** Changes nothing. It answers with the exact rule. */
+  previewBlock: (rowId: string) => Promise<BlockPreview>;
+  /** Windows asks you first. The ID comes from the preview. */
+  blockApp: (id: string) => Promise<unknown>;
+  unblockApp: (id: string) => Promise<unknown>;
   /** null when this copy isn't installed. */
   startWithWindows: () => Promise<boolean | null>;
   setStartWithWindows: (on: boolean) => Promise<unknown>;
@@ -28,6 +34,10 @@ export const realSource: Source = {
   alerts: () => invoke("alerts"),
   dismissAlerts: (id) => invoke("dismiss_alerts", { id }),
   muteApp: (appId, muted) => invoke("mute_app", { appId, muted }),
+  blockedApps: () => invoke("blocked_apps"),
+  previewBlock: (rowId) => invoke("preview_block", { rowId }),
+  blockApp: (id) => invoke("block_app", { id }),
+  unblockApp: (id) => invoke("unblock_app", { id }),
   startWithWindows: () => invoke("start_with_windows"),
   setStartWithWindows: (on) => invoke("set_start_with_windows", { on }),
 };

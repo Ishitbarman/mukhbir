@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertsView } from "./AlertsView";
+import { BlockedView } from "./BlockedView";
 import { ConnectionTable } from "./ConnectionTable";
 import { Details } from "./Details";
 import { createDemo } from "./demo";
@@ -17,8 +18,9 @@ import type { ConnectionRow, LiveView, Settings } from "./types";
 import { useSystemCalm } from "./useCalm";
 import { useLiveView } from "./useLiveView";
 
-const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP", alerts: "Alerts" } as const;
+const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP", alerts: "Alerts", blocked: "Blocked" } as const;
 type Tab = keyof typeof TABS;
+const PLACEHOLDERS: Partial<Record<Tab, string>> = { alerts: "Search alerts and apps", blocked: "Search blocked apps" };
 
 const NOTHING_CHOSEN: Settings = { home: null, flatMap: false, reduceMotion: null };
 
@@ -108,6 +110,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
             >
               {name}
               {key === "alerts" && !!view?.alertCount && <span className="badge">{view.alertCount}</span>}
+              {key === "blocked" && !!view?.blockProblems && <span className="badge">{view.blockProblems}</span>}
             </button>
           ))}
         </nav>
@@ -151,7 +154,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
           <input
             type="search"
             aria-label="Search"
-            placeholder={tab === "alerts" ? "Search alerts and apps" : "Search apps, addresses, countries and owners"}
+            placeholder={PLACEHOLDERS[tab] ?? "Search apps, addresses, countries and owners"}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -192,6 +195,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
               {...table}
               search={search}
               hideHomeNetwork={hideHomeNetwork}
+              onShowBlocked={() => goTo("blocked")}
               onDeleted={() => {
                 setSelected(undefined);
                 forget();
@@ -199,6 +203,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
             />
           )}
           {tab === "alerts" && <AlertsView source={source} search={search} latest={view} />}
+          {tab === "blocked" && <BlockedView source={source} search={search} latest={view} />}
           {showsNow && live.status === "loading" && <p className="notice">Reading connections…</p>}
           {showsNow && live.status === "failed" && (
             <p className="notice" role="alert">
@@ -227,8 +232,10 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
         </main>
         {selected && (
           <Details
+            source={source}
             row={selected}
             hasClosed={showsLive && view !== undefined && !current}
+            onShowBlocked={() => goTo("blocked")}
             onClose={() => setSelected(undefined)}
           />
         )}

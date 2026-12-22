@@ -1,15 +1,19 @@
+import { BlockPanel } from "./BlockPanel";
 import { countryLabel, stateLabel, timeLabel } from "./rows";
+import type { Source } from "./source";
 import type { ConnectionRow } from "./types";
 
 interface Props {
+  source: Source;
   row: ConnectionRow;
   /** The connection was in the live list, and isn't any more. */
   hasClosed: boolean;
+  onShowBlocked: () => void;
   onClose: () => void;
 }
 
 /** Everything we know about one connection, and why some of it is missing. */
-export function Details({ row, hasClosed, onClose }: Props) {
+export function Details({ source, row, hasClosed, onShowBlocked, onClose }: Props) {
   const facts: [string, string][] = [
     ["Program", row.appPath ?? hiddenPath(row)],
     ["Process ID", String(row.pid)],
@@ -43,6 +47,7 @@ export function Details({ row, hasClosed, onClose }: Props) {
           </div>
         ))}
       </dl>
+      {row.appPath && <BlockPanel key={row.id} source={source} rowId={row.id} onShowBlocked={onShowBlocked} />}
     </aside>
   );
 }

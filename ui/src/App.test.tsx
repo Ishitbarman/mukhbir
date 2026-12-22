@@ -4,14 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { LINE_STAYS_MS } from "./globe/look";
 import { row } from "./testing";
-import type { Alerts, ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
+import type { Alerts, BlockedApp, BlockPreview, FirewallRule, ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const other = row({ id: "2", title: "other.exe", appName: "other.exe", appPath: "C:\\other.exe", remotePort: 80 });
 
 function view(connections: ConnectionRow[], changes: Partial<LiveView> = {}): LiveView {
-  return { connections, listeners: [], hasLocations: true, historyProblem: null, alertCount: 0, alertsWanted: 0, ...changes };
+  return { connections, listeners: [], hasLocations: true, historyProblem: null, alertCount: 0, blockProblems: 0, alertsWanted: 0, ...changes };
 }
 
 // What the Rust side answers. Tests change these.
@@ -22,6 +22,8 @@ const settings = vi.fn<() => Promise<Settings>>();
 const saveSettings = vi.fn<(settings: Settings) => Promise<null>>();
 
 const alerts = vi.fn<() => Promise<Alerts>>();
+let blocked: BlockedApp[] = [];
+let canChange = true;
 /** Every other command, with what was sent along. */
 const sent = vi.fn<(command: string, args: unknown) => Promise<unknown>>();
 
@@ -64,6 +66,8 @@ beforeEach(() => {
   saveSettings.mockReset().mockResolvedValue(null);
   alerts.mockReset().mockResolvedValue({ alerts: [], known: [] });
   sent.mockReset().mockResolvedValue(null);
+  blocked = [];
+  canChange = true;
   // The test browser has no canvas and never changes size.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -79,7 +83,8 @@ beforeEach(() => {
     if (command === "settings") return settings();
     if (command === "save_settings") return saveSettings((args as { settings: Settings }).settings);
     if (command === "alerts") return alerts();
-    if (["dismiss_alerts", "mute_app", "start_with_windows", "set_start_with_windows"].includes(command)) {
+    if (command === "blocked_apps") return Promise.resolve({ apps: blocked, canChange });
+    if (["block_app", "unblock_app", "preview_block", "dismiss_alerts", "mute_app", "start_with_windows", "set_start_with_windows"].includes(command)) {
       return sent(command, args);
     }
     throw new Error(`unknown command ${command}`);
@@ -634,4 +639,116 @@ test("offers to start with Windows only when installed", async () => {
   await wait(0);
   expect(sent).toHaveBeenLastCalledWith("set_start_with_windows", { on: true });
   expect(box.checked).toBe(true);
+});
+
+const rule: FirewallRule = {
+  name: "Mukhbir 0a",
+  group: "Mukhbir",
+  description: "",
+  program: "C:\\Demo\\<b>demo</b>.exe",
+  direction: "Outgoing",
+  action: "Block",
+  profiles: "All networks",
+  protocol: "Any",
+  enabled: true,
+  limits: "",
+};
+const preview: BlockPreview = { id: "0a", app: "demo.exe", rule, warnings: ["This blocks all of them."], canChange: true };
+const blockedApp: BlockedApp = {
+  id: "0a",
+  app: "demo.exe",
+  rule,
+  since: 1_800_000_000_000,
+  failed: null,
+  status: "Blocked.",
+  isProblem: false,
+};
+
+/** Opens the details of the first live connection and asks to block its app. */
+async function askToBlock() {
+  await open();
+  fireEvent.click(screen.getAllByRole("row")[1].querySelector("button")!);
+  click("Block this app…");
+  await wait(0);
+}
+
+test("shows the exact rule before blocking, and blocks only after a yes", async () => {
+  sent.mockResolvedValue(preview);
+  await askToBlock();
+  expect(sent.mock.calls).toEqual([["preview_block", { rowId: row().id }]]);
+  const text = screen.getByRole("region", { name: "Block demo.exe" }).textContent;
+  for (const part of [rule.name, rule.program, "Outgoing", "All networks", "This blocks all of them."]) {
+    expect(text).toContain(part);
+  }
+  click("Block");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("block_app", { id: "0a" });
+  blocked = [blockedApp];
+  click("See blocked apps");
+  await wait(0);
+  expect(screen.getByRole("heading", { name: "demo.exe" })).toBeTruthy();
+});
+
+test("saying no to Windows is explained, and can be tried again", async () => {
+  sent.mockResolvedValueOnce(preview).mockRejectedValueOnce("you said no, so nothing changed");
+  await askToBlock();
+  click("Block");
+  await wait(0);
+  expect(screen.getByRole("alert").textContent).toBe("Not blocked: you said no, so nothing changed.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Block" }).disabled).toBe(false);
+});
+
+test("a program that can't be blocked says why", async () => {
+  sent.mockRejectedValue("Windows needs this program, so Mukhbir won't block it");
+  await askToBlock();
+  expect(screen.getByRole("alert").textContent).toContain("Windows needs this program");
+});
+
+test("a copy that isn't installed shows the rule but can't block", async () => {
+  sent.mockResolvedValue({ ...preview, canChange: false });
+  await askToBlock();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Block" }).disabled).toBe(true);
+  expect(panel()?.textContent).toContain("installed in Program Files");
+});
+
+test("there is nothing to block when the path is hidden", async () => {
+  live.mockResolvedValue(view([row({ appPath: null })]));
+  await open();
+  fireEvent.click(screen.getAllByRole("row")[1].querySelector("button")!);
+  expect(screen.queryByRole("button", { name: "Block this app…" })).toBeNull();
+});
+
+test("undo asks for one rule and then reads the list again", async () => {
+  blocked = [blockedApp];
+  await open();
+  click("Blocked");
+  await wait(0);
+  blocked = [];
+  click("Undo the block of demo.exe");
+  await wait(0);
+  expect(sent).toHaveBeenCalledWith("unblock_app", { id: "0a" });
+  expect(screen.getByText(/isn't blocking anything/)).toBeTruthy();
+});
+
+test("a block that doesn't work is marked", async () => {
+  blocked = [{ ...blockedApp, status: "This block isn't working.", isProblem: true, failed: 1_800_000_060_000 }];
+  live.mockResolvedValue(view([row()], { blockProblems: 1 }));
+  await open();
+  click(/^Blocked/);
+  await wait(0);
+  const card = screen.getByText("This block isn't working.").closest("li")!;
+  expect(card.className).toBe("serious");
+  expect(card.textContent).toContain("It went online at");
+});
+
+test("after deleting everything, blocked apps are listed with a way to undo them", async () => {
+  blocked = [blockedApp];
+  await openHistory();
+  click("Delete everything…");
+  click("Yes, delete");
+  await wait(200);
+  expect(screen.getByRole("status").textContent).toContain("Still blocked: demo.exe.");
+  click("Undo blocks…");
+  await wait(0);
+  expect(screen.getByRole("button", { name: "Undo the block of demo.exe" })).toBeTruthy();
 });

@@ -13,8 +13,10 @@ use crate::view::described;
 use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, Settings, TcpConnection};
 
 mod alerts;
+mod blocks;
 
 pub use alerts::{AlertRow, Alerts, KnownApp, Notice, SignatureRequest};
+pub use blocks::{ActiveBlock, BlockFacts};
 
 /// Connections are deleted this many days after they end.
 pub const KEEP_DAYS: i64 = 90;
@@ -22,7 +24,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often "still open" is saved. Saving it every second would wear the disk for nothing.
 const SAVE_EVERY_MS: i64 = 30 * 1000;
 const PAGE_SIZE: usize = 200;
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 const PROTOCOL: &str = "tcp";
 const SOURCE: &str = "poll";
 
@@ -310,7 +312,8 @@ impl History {
         let transaction = self.database.transaction()?;
         transaction.execute_batch(
             "DELETE FROM connections; DELETE FROM scripts; DELETE FROM apps; DELETE FROM first_seen;
-             DELETE FROM settings; DELETE FROM alerts; DELETE FROM signatures; DELETE FROM muted;",
+             DELETE FROM settings; DELETE FROM alerts; DELETE FROM signatures; DELETE FROM muted;
+             DELETE FROM firewall_rules;",
         )?;
         transaction.commit()?;
         self.open.clear();
@@ -346,6 +349,9 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
     }
     if version < 4 {
         transaction.execute_batch(include_str!("history_4.sql"))?;
+    }
+    if version < 5 {
+        transaction.execute_batch(include_str!("history_5.sql"))?;
     }
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;

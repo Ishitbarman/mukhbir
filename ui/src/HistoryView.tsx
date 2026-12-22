@@ -15,9 +15,12 @@ interface Props {
   selectedId: string | undefined;
   onSelect: (row: ConnectionRow) => void;
   onDeleted: () => void;
+  onShowBlocked: () => void;
 }
 
-export function HistoryView({ source, search, hideHomeNetwork, groupByApp, selectedId, onSelect, onDeleted }: Props) {
+export function HistoryView(props: Props) {
+  const { source, search, hideHomeNetwork, groupByApp, selectedId, onSelect, onDeleted, onShowBlocked } = props;
+  const [stillBlocked, setStillBlocked] = useState<string[]>([]);
   const [result, setResult] = useState<Result>({ status: "loading" });
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((old) => old + 1);
@@ -51,9 +54,19 @@ export function HistoryView({ source, search, hideHomeNetwork, groupByApp, selec
             setResult({ status: "loading" }); // The old rows no longer exist.
             refresh();
             onDeleted();
+            // A list that can't be read is reported on the page about blocks.
+            source.blockedApps().then(({ apps }) => setStillBlocked(apps.map(({ app }) => app)), () => undefined);
           }}
         />
       </div>
+      {stillBlocked.length > 0 && (
+        <p className="warning" role="status">
+          Still blocked: {stillBlocked.join(", ")}. Deleting the history doesn't change the firewall.{" "}
+          <button type="button" onClick={onShowBlocked}>
+            Undo blocks…
+          </button>
+        </p>
+      )}
       {result.status === "loading" && <p className="notice">Reading the history…</p>}
       {result.status === "failed" && (
         <p className="notice" role="alert">
@@ -108,6 +121,7 @@ function DeleteEverything({ source, onDeleted }: { source: Source; onDeleted: ()
       <span>
         Delete all history, alerts, muted apps, the list of apps, publishers and servers seen before, and your settings?
         This can't be undone. Apps that are online now will be recorded again, and count as known without an alert.
+        Blocked apps stay blocked.
       </span>
       <button type="button" className="danger" disabled={step === "deleting"} onClick={() => void run()}>
         Yes, delete
