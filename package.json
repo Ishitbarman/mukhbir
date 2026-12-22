@@ -16,7 +16,8 @@
     "test:ui": "vitest run",
     "test:scripts": "node --test scripts/",
     "data": "node scripts/fetch-data.mjs",
-    "installer": "npm run data && cargo build --release --locked -p mukhbir-helper && tauri build --config src-tauri/tauri.installer.json",
+    "helper": "cargo rustc --release --locked -p mukhbir-helper --bin mukhbir-helper -- -C target-feature=+crt-static",
+    "installer": "npm run data && npm run helper && tauri build --config src-tauri/tauri.installer.json",
     "tauri": "tauri"
   },
   "dependencies": {

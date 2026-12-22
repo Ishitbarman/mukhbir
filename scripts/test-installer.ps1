@@ -34,12 +34,28 @@ Start-Program $setup '/S'
 Assert 'the app, helper and location files are installed' ((Test-Path "$folder/mukhbir.exe") -and (Test-Path $helper) -and (Test-Path "$folder/data/dbip-country.mmdb"))
 $users = (Get-Acl $helper).Access | Where-Object { $_.IdentityReference -match 'Users|Everyone' -and $_.AccessControlType -eq 'Allow' }
 Assert 'normal users cannot replace the helper' (-not ($users | Where-Object { $_.FileSystemRights -match 'Write|Modify|FullControl' }))
+# Everything else it needs is part of Windows. This one can be missing, and then be planted.
+$bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($helper))
+Assert 'the helper needs no library that Windows may lack' ($bytes -notmatch '(?i)(vcruntime|msvcp)\d+[\w-]*\.dll')
 Assert 'the copy can connect' (Test-Copy)
 Add-Block
 Assert 'the installed helper blocks the copy' ((Get-Rules) -eq 1 -and -not (Test-Copy))
 
 Start-Program $setup '/S /UPDATE'
 Assert 'an update keeps the block' ((Get-Rules) -eq 1 -and -not (Test-Copy))
+
+# The uninstaller can be pointed at another folder. It must not run a program from there as admin.
+$decoy = (New-Item -ItemType Directory 'C:/mukhbir-test/decoy').FullName
+$proof = 'C:\mukhbir-test\decoy-ran.txt'
+Set-Content C:/mukhbir-test/decoy.cs "class Decoy { static void Main() { System.IO.File.WriteAllText(@`"$proof`", `"`"); } }"
+& "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /out:"$decoy/mukhbir-helper.exe" C:/mukhbir-test/decoy.cs
+Start-Program "$decoy/mukhbir-helper.exe" 'remove-all'
+Assert 'the decoy leaves proof when it runs' (Test-Path $proof)
+Remove-Item $proof
+Start-Program $uninstall "/S _?=$decoy"
+Assert 'the uninstaller does not run a helper from another folder' (-not (Test-Path $proof))
+Start-Program $setup '/S'
+Assert 'the block is still there' ((Get-Rules) -eq 1)
 
 # A newer installer that you run by hand can start the old uninstaller first.
 $env:MUKHBIR_INSTALLER = '1'

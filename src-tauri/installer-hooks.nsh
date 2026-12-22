@@ -13,11 +13,24 @@ FunctionEnd
   ReadEnvStr $0 "MUKHBIR_INSTALLER"
   ${If} $UpdateMode <> 1
   ${AndIf} $0 != "1"
-    ClearErrors
-    ExecWait '"$INSTDIR\mukhbir-helper.exe" remove-all' $0
-    ${If} ${Errors}
-    ${OrIf} $0 <> 0
-      MessageBox MB_ICONEXCLAMATION "Mukhbir couldn't remove its firewall rules. To remove them yourself, open PowerShell as an admin and run:$\n$\nGet-NetFirewallRule -Group Mukhbir | Remove-NetFirewallRule" /SD IDOK
+    ; Whoever starts the uninstaller can choose $INSTDIR, and we are about to run a program from it
+    ; as admin. So it has to be the folder that the installer wrote down, which only admins can
+    ; change, and it has to be in Program Files, where only admins can replace the helper.
+    StrCpy $1 "failed"
+    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+    ${If} $0 == '"$INSTDIR"'
+      StrLen $0 "$PROGRAMFILES64\"
+      StrCpy $0 $INSTDIR $0
+      ${If} $0 == "$PROGRAMFILES64\"
+        ClearErrors
+        ExecWait '"$INSTDIR\mukhbir-helper.exe" remove-all' $1
+        ${If} ${Errors}
+          StrCpy $1 "failed"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${If} $1 != "0"
+      MessageBox MB_ICONEXCLAMATION "Mukhbir couldn't check for its firewall rules. To remove any that are left, open PowerShell as an admin and run:$\n$\nGet-NetFirewallRule -Group Mukhbir | Remove-NetFirewallRule" /SD IDOK
     ${EndIf}
   ${EndIf}
 !macroend
