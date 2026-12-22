@@ -1,0 +1,19 @@
+# Build output
+/target/
+/dist/
+/src-tauri/gen/
+node_modules/
+
+# Private to one computer. Never publish these.
+PLAN.local.md
+.privacy-words.local
+.env
+.env.*
+.claude/
+*.db
+*.db-*
+*.sqlite*
+*.etl
+*.pcap*
+*.log
+/private/
