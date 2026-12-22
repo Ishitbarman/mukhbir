@@ -1,6 +1,6 @@
 // Where the window gets its data. Demo mode swaps this one object, so every tab changes at once.
 import { invoke } from "@tauri-apps/api/core";
-import type { HistoryPage, LiveView, Settings } from "./types";
+import type { Alerts, HistoryPage, LiveView, Settings } from "./types";
 
 export interface Source {
   /** null until the first look has finished. */
@@ -9,6 +9,13 @@ export interface Source {
   deleteEverything: () => Promise<unknown>;
   settings: () => Promise<Settings>;
   saveSettings: (settings: Settings) => Promise<unknown>;
+  alerts: () => Promise<Alerts>;
+  /** null dismisses all of them. */
+  dismissAlerts: (id: number | null) => Promise<unknown>;
+  muteApp: (appId: number, muted: boolean) => Promise<unknown>;
+  /** null when this copy isn't installed. */
+  startWithWindows: () => Promise<boolean | null>;
+  setStartWithWindows: (on: boolean) => Promise<unknown>;
 }
 
 /** Asks the Rust side. */
@@ -18,4 +25,9 @@ export const realSource: Source = {
   deleteEverything: () => invoke("delete_everything"),
   settings: () => invoke("settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
+  alerts: () => invoke("alerts"),
+  dismissAlerts: (id) => invoke("dismiss_alerts", { id }),
+  muteApp: (appId, muted) => invoke("mute_app", { appId, muted }),
+  startWithWindows: () => invoke("start_with_windows"),
+  setStartWithWindows: (on) => invoke("set_start_with_windows", { on }),
 };

@@ -58,6 +58,10 @@ export interface LiveView {
   listeners: ListenerRow[];
   hasLocations: boolean;
   historyProblem: string | null;
+  /** Alerts that nobody has dismissed yet. */
+  alertCount: number;
+  /** Goes up when someone clicks a notification. */
+  alertsWanted: number;
 }
 
 export interface HistoryPage {
@@ -72,4 +76,42 @@ export interface Settings {
   flatMap: boolean;
   /** null follows the Windows setting. */
   reduceMotion: boolean | null;
+}
+
+export interface AlertRow {
+  id: number;
+  kind:
+    | "newApp"
+    | "newScript"
+    | "unidentifiedScript"
+    | "publisherChanged"
+    | "signatureLost"
+    | "signatureInvalid"
+    | "nowSigned";
+  title: string;
+  text: string;
+  appId: number | null;
+  path: string | null;
+  muted: boolean;
+  created: number;
+}
+
+export interface KnownApp {
+  id: number;
+  name: string;
+  path: string | null;
+  signature: "signed" | "unsigned" | "invalid" | "notChecked";
+  publisher: string | null;
+  /** The newest attempt to read the file failed. */
+  checkFailed: boolean;
+  scripts: string[];
+  muted: boolean;
+  /** It was already here when alerts began. */
+  baseline: boolean;
+  firstSeen: number | null;
+}
+
+export interface Alerts {
+  alerts: AlertRow[];
+  known: KnownApp[];
 }

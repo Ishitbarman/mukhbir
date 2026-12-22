@@ -48,3 +48,15 @@ test("deleting leaves only what is open", async () => {
   const { rows } = await demo.history("", false);
   expect(rows.every(({ ended }) => ended === null)).toBe(true);
 });
+
+test("alerts are made up, and dismissing works", async () => {
+  const { demo } = demoAt();
+  const { alerts, known } = await demo.alerts();
+  expect((await demo.live())?.alertCount).toBe(alerts.length);
+  for (const { path } of [...alerts, ...known]) expect(path).toMatch(/^C:\\Demo\\/);
+  await demo.dismissAlerts(alerts[0].id);
+  expect((await demo.alerts()).alerts).toEqual(alerts.slice(1));
+  await demo.dismissAlerts(null);
+  expect((await demo.live())?.alertCount).toBe(0);
+  expect(await demo.startWithWindows()).toBeNull();
+});
