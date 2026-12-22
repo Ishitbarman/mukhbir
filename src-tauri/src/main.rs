@@ -3,61 +3,74 @@
 // Without this, release builds would also open a console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod commands;
 mod monitor;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use mukhbir_core::Locations;
-use tauri::{App, Manager, Webview, Window, WindowEvent};
+use tauri::{App, Manager};
 
 use monitor::Monitor;
 
 fn main() {
     tauri::Builder::default()
+        // Must come first. A second start only opens the window of the first one.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            window::show(app)
+        }))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(autostart::plugin())
         .invoke_handler(tauri::generate_handler![
             commands::live_view,
             commands::search_history,
             commands::delete_everything,
             commands::settings,
-            commands::save_settings
+            commands::save_settings,
+            commands::alerts,
+            commands::dismiss_alerts,
+            commands::mute_app,
+            commands::start_with_windows,
+            commands::set_start_with_windows
         ])
         .setup(|app| {
             // The "local" folder, because the roaming one can be copied to other computers.
             let history_file = app.path().app_local_data_dir()?.join("history.db");
             let locations = Locations::open(&location_folder(app)?);
-            let monitor = Arc::new(Monitor::new(history_file));
+            let (monitor, requests) = Monitor::new(history_file);
+            let monitor = Arc::new(monitor);
             app.manage(monitor.clone());
+
+            window::add_tray_icon(app)?;
+            window::open_alerts_on_click(app, monitor.clone())?;
+            if !std::env::args().any(|argument| argument == autostart::IN_TRAY) {
+                window::show(app.handle());
+            }
+
+            let checker = monitor.clone();
+            std::thread::Builder::new()
+                .name("signatures".into())
+                .spawn(move || {
+                    let signatures = mukhbir_platform::system_signatures();
+                    checker.check_signatures(requests, signatures.as_ref());
+                })?;
+            let handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("monitor".into())
-                .spawn(move || monitor.run(mukhbir_platform::system_capture(), &locations))?;
+                .spawn(move || {
+                    let capture = mukhbir_platform::system_capture();
+                    monitor.run(capture, &locations, |notice| {
+                        window::notify(&handle, notice)
+                    });
+                })?;
             Ok(())
         })
-        .on_window_event(|window, event| {
-            // Minimising and restoring arrive as size changes.
-            if matches!(event, WindowEvent::Resized(_)) {
-                pause_when_minimised(window);
-            }
-        })
+        .on_window_event(window::on_event)
         .run(tauri::generate_context!())
         .expect("Mukhbir could not start");
-}
-
-/// The page doesn't notice by itself that the window is minimised, and would go on drawing.
-/// Hiding it inside the window makes it stop.
-fn pause_when_minimised(window: &Window) {
-    static PAUSED: AtomicBool = AtomicBool::new(false);
-    let minimised = window.is_minimized().unwrap_or(false);
-    if PAUSED.swap(minimised, Ordering::Relaxed) == minimised {
-        return;
-    }
-    if let Some(page) = window.get_webview_window(window.label()) {
-        let page: &Webview = page.as_ref();
-        // If this fails, the page only uses more power than it needs to.
-        let _ = if minimised { page.hide() } else { page.show() };
-    }
 }
 
 /// While developing, the files are in the project folder. `npm run data` puts them there.

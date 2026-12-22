@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mute-app"
+description = "Enables the mute_app command without any pre-configured scope."
+commands.allow = ["mute_app"]
+
+[[permission]]
+identifier = "deny-mute-app"
+description = "Denies the mute_app command without any pre-configured scope."
+commands.deny = ["mute_app"]

@@ -5,6 +5,7 @@ mod details;
 mod processes;
 mod scripts;
 mod services;
+mod signature;
 mod table;
 mod tcp_table;
 mod udp_table;
@@ -12,9 +13,21 @@ mod udp_table;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mukhbir_core::{ProcessInfo, Script, Snapshot};
+use mukhbir_core::{ProcessInfo, Script, Signature, Snapshot};
 
-use crate::{Capture, CaptureError};
+use crate::{Capture, CaptureError, Signatures};
+
+pub struct WindowsSignatures;
+
+impl Signatures for WindowsSignatures {
+    fn stamp(&self, path: &str) -> Option<String> {
+        signature::stamp(path)
+    }
+
+    fn read(&self, path: &str) -> Signature {
+        signature::read(path)
+    }
+}
 
 #[derive(Default)]
 pub struct WindowsCapture {

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Mukhbir",
+    "resources": {
+      "../data/dbip-country.mmdb": "data/dbip-country.mmdb",
+      "../data/dbip-asn.mmdb": "data/dbip-asn.mmdb",
+      "../THIRD_PARTY.md": "THIRD_PARTY.md",
+      "../LICENSE": "LICENSE"
+    },
+    "windows": {
+      "nsis": { "installMode": "perMachine" }
+    }
+  }
+}

@@ -1,15 +1,20 @@
 //! The history of connections, in a database file that never leaves this computer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 
+use self::alerts::Look;
 use crate::identity::{app_key, script_key};
 use crate::view::described;
 use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, Settings, TcpConnection};
+
+mod alerts;
+
+pub use alerts::{AlertRow, Alerts, KnownApp, Notice, SignatureRequest};
 
 /// Connections are deleted this many days after they end.
 pub const KEEP_DAYS: i64 = 90;
@@ -17,7 +22,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often "still open" is saved. Saving it every second would wear the disk for nothing.
 const SAVE_EVERY_MS: i64 = 30 * 1000;
 const PAGE_SIZE: usize = 200;
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 const PROTOCOL: &str = "tcp";
 const SOURCE: &str = "poll";
 
@@ -70,6 +75,8 @@ struct OpenRow {
     id: i64,
     last_seen: i64,
     process: Known,
+    /// Open at the first look. Its app counts as known, even if we learn its name later.
+    baseline: bool,
 }
 
 /// How much we know about the process behind a connection.
@@ -110,6 +117,11 @@ pub struct History {
     open: HashMap<Ends, OpenRow>,
     last_saved: i64,
     next_cleanup: i64,
+    /// The running programs whose signature we have already asked for.
+    checked: HashSet<(u32, i64)>,
+    asked_for_known: bool,
+    /// Goes up with every "Delete everything".
+    round: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -140,6 +152,9 @@ impl History {
             open,
             last_saved: 0,
             next_cleanup: 0,
+            checked: HashSet::new(),
+            asked_for_known: false,
+            round: 0,
         })
     }
 
@@ -157,6 +172,12 @@ impl History {
         let transaction = self
             .database
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let baseline = transaction
+            .prepare_cached(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+            )?
+            .execute(params![alerts::BEGAN, now.to_string()])?
+            > 0;
         // Changes are made on a new list, so a failed save leaves nothing half done.
         let mut open = HashMap::new();
         for (ends, row) in &self.open {
@@ -175,15 +196,20 @@ impl History {
             let mut row = match open.get(&ends) {
                 Some(row) => *row,
                 None => OpenRow {
-                    id: insert(&transaction, &ends, item, now)?,
+                    id: insert(&transaction, &ends, item, Look { now, baseline })?,
                     last_seen: now,
                     process: Known::of(None),
+                    baseline,
                 },
+            };
+            let look = Look {
+                now,
+                baseline: row.baseline,
             };
             if let Some(process) = &item.process
                 && known.details > row.process.details
             {
-                save_process(&transaction, row.id, process, now)?;
+                save_process(&transaction, row.id, item.connection.pid, process, look)?;
                 row.process = known;
             }
             row.last_seen = now;
@@ -200,6 +226,7 @@ impl History {
                 "DELETE FROM connections WHERE ended < ?1",
                 [now - KEEP_DAYS * DAY_MS],
             )?;
+            deleted += alerts::clean_up(&transaction, now)?;
         }
         transaction.commit()?;
 
@@ -283,10 +310,12 @@ impl History {
         let transaction = self.database.transaction()?;
         transaction.execute_batch(
             "DELETE FROM connections; DELETE FROM scripts; DELETE FROM apps; DELETE FROM first_seen;
-             DELETE FROM settings;",
+             DELETE FROM settings; DELETE FROM alerts; DELETE FROM signatures; DELETE FROM muted;",
         )?;
         transaction.commit()?;
         self.open.clear();
+        self.checked.clear();
+        self.round += 1;
         // Shrinks the file.
         self.database.execute_batch("VACUUM;")?;
         self.empty_log()
@@ -315,6 +344,9 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
     if version < 3 {
         transaction.execute_batch(include_str!("history_3.sql"))?;
     }
+    if version < 4 {
+        transaction.execute_batch(include_str!("history_4.sql"))?;
+    }
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;
     Ok(())
@@ -339,6 +371,7 @@ fn still_open(database: &Connection) -> Result<HashMap<Ends, OpenRow>, HistoryEr
             id: row.get(4)?,
             last_seen: row.get(5)?,
             process: Known::new(row.get(6)?, script_status.as_deref()),
+            baseline: false,
         };
         Ok((ends, open))
     })?;
@@ -364,11 +397,11 @@ fn insert(
     transaction: &Transaction,
     ends: &Ends,
     observed: &Observed,
-    now: i64,
+    look: Look,
 ) -> Result<i64, HistoryError> {
-    see(transaction, "ip", &ends.remote_ip, now)?;
+    see(transaction, "ip", &ends.remote_ip, look)?;
     if let Some((domain, _)) = &observed.domain {
-        see(transaction, "domain", &domain.to_lowercase(), now)?;
+        see(transaction, "domain", &domain.to_lowercase(), look)?;
     }
     let location = &observed.location;
     transaction
@@ -393,7 +426,7 @@ fn insert(
             location.country,
             location.owner,
             location.asn,
-            now,
+            look.now,
             SOURCE,
         ])?;
     Ok(transaction.last_insert_rowid())
@@ -403,11 +436,17 @@ fn insert(
 fn save_process(
     transaction: &Transaction,
     connection_id: i64,
+    pid: u32,
     process: &ProcessInfo,
-    now: i64,
+    look: Look,
 ) -> Result<(), HistoryError> {
-    let app_id = save_app(transaction, process, now)?;
-    let script_id = save_script(transaction, process, app_id, now)?;
+    let (app_id, app_is_new) = save_app(transaction, process, look)?;
+    let script_id = save_script(transaction, process, app_id, app_is_new, look)?;
+    if process.script == Script::NotIdentified {
+        let id = (pid, process.started.unwrap_or(0));
+        let key = app_key(process);
+        alerts::unidentified_script(transaction, &key, connection_id, id, app_is_new, look)?;
+    }
     let script_path = match &process.script {
         Script::Identified { path, .. } => Some(path),
         _ => None,
@@ -435,31 +474,38 @@ fn save_process(
 fn save_app(
     transaction: &Transaction,
     process: &ProcessInfo,
-    now: i64,
-) -> Result<i64, HistoryError> {
+    look: Look,
+) -> Result<(i64, bool), HistoryError> {
     let key = app_key(process);
-    see(transaction, "app", &key, now)?;
+    let is_new = see(transaction, "app", &key, look)?;
+    if is_new {
+        alerts::new_app(transaction, &key, look)?;
+    }
     // An update can move the app to a new version folder, so keep the latest path.
-    Ok(transaction
+    let id = transaction
         .prepare_cached(
             "INSERT INTO apps (key, name, path) VALUES (?1, ?2, ?3)
              ON CONFLICT (key) DO UPDATE SET name = excluded.name, path = excluded.path
              RETURNING id",
         )?
-        .query_row(params![key, process.name, process.path], |row| row.get(0))?)
+        .query_row(params![key, process.name, process.path], |row| row.get(0))?;
+    Ok((id, is_new))
 }
 
 fn save_script(
     transaction: &Transaction,
     process: &ProcessInfo,
     app_id: i64,
-    now: i64,
+    app_is_new: bool,
+    look: Look,
 ) -> Result<Option<i64>, HistoryError> {
     let (Some(key), Script::Identified { path, package }) = (script_key(process), &process.script)
     else {
         return Ok(None);
     };
-    see(transaction, "script", &key, now)?;
+    if see(transaction, "script", &key, look)? {
+        alerts::new_script(transaction, &app_key(process), &key, app_is_new, look)?;
+    }
     Ok(transaction
         .prepare_cached(
             "INSERT INTO scripts (key, app_id, path, package) VALUES (?1, ?2, ?3, ?4)
@@ -470,15 +516,15 @@ fn save_script(
         .optional()?)
 }
 
-/// Remembers the first time only.
-fn see(transaction: &Transaction, kind: &str, key: &str, now: i64) -> Result<(), HistoryError> {
-    transaction
+/// Remembers the first time only. Returns true if this is it.
+fn see(transaction: &Transaction, kind: &str, key: &str, look: Look) -> Result<bool, HistoryError> {
+    let added = transaction
         .prepare_cached(
-            "INSERT INTO first_seen (kind, key, first_seen, source) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (kind, key) DO NOTHING",
+            "INSERT INTO first_seen (kind, key, first_seen, source, baseline)
+             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (kind, key) DO NOTHING",
         )?
-        .execute(params![kind, key, now, SOURCE])?;
-    Ok(())
+        .execute(params![kind, key, look.now, SOURCE, look.baseline])?;
+    Ok(added > 0)
 }
 
 fn to_row(row: &Row) -> rusqlite::Result<ConnectionRow> {

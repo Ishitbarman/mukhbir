@@ -3,7 +3,7 @@
 //! The rest of the app uses the [`Capture`] trait, so adding Linux or macOS later means
 //! adding one more implementation here.
 
-use mukhbir_core::Snapshot;
+use mukhbir_core::{Signature, Snapshot};
 
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
@@ -28,6 +28,20 @@ pub enum CaptureError {
 pub trait Capture: Send {
     /// It may remember details between calls, so that it doesn't read them again each second.
     fn snapshot(&mut self) -> Result<Snapshot, CaptureError>;
+}
+
+/// Reads who made a program. It can take a while for a large file.
+pub trait Signatures: Send {
+    /// Changes whenever the file does. `None` when the file can't be read.
+    fn stamp(&self, path: &str) -> Option<String>;
+    fn read(&self, path: &str) -> Signature;
+}
+
+pub fn system_signatures() -> Box<dyn Signatures> {
+    #[cfg(windows)]
+    return Box::new(windows::WindowsSignatures);
+    #[cfg(not(windows))]
+    return Box::new(unsupported::UnsupportedCapture);
 }
 
 /// The implementation for the system we're running on.
