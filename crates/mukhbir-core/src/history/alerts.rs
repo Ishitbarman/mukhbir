@@ -22,6 +22,7 @@ const APP_PAUSE_MS: i64 = 60 * 1000;
 const SCRIPT_PAUSE_MS: i64 = 3 * 60 * 1000;
 const HOUR_MS: i64 = 60 * 60 * 1000;
 const MOST_ALERTS: usize = 500;
+const MOST_CHECKED: usize = 10_000;
 
 /// Set once alerts have begun. "Delete everything" removes it, which starts a new baseline.
 pub(super) const BEGAN: &str = "alertsBegan";
@@ -287,14 +288,28 @@ impl History {
             let Some(path) = &process.path else {
                 continue;
             };
-            let id = (item.connection.pid, process.started.unwrap_or(0));
-            let is_new = running.insert(id) && !self.checked.contains(&id);
+            let started = process.started.unwrap_or(0);
+            let id = (item.connection.pid, started, path.clone());
+            let is_new = !self.checked.contains(&id) && running.insert(id);
             // Ten copies that start together need only one check.
             if is_new && !requests.iter().any(|request| request.path == *path) {
                 requests.push(self.request(app_key(process), path.clone()));
             }
         }
-        self.checked = running;
+        // Without a start time, a later process with the same ID would look the same.
+        let still_here = |(pid, started, path): &(u32, i64, String)| {
+            *started != 0
+                || observed.iter().any(|item| {
+                    let process = item.process.as_ref();
+                    item.connection.pid == *pid
+                        && process.is_some_and(|process| process.path.as_ref() == Some(path))
+                })
+        };
+        self.checked.retain(still_here);
+        if self.checked.len() > MOST_CHECKED {
+            self.checked.clear(); // Only costs reading some files once more.
+        }
+        self.checked.extend(running);
         Ok(requests)
     }
 

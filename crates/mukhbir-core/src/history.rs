@@ -117,8 +117,8 @@ pub struct History {
     open: HashMap<Ends, OpenRow>,
     last_saved: i64,
     next_cleanup: i64,
-    /// The running programs whose signature we have already asked for.
-    checked: HashSet<(u32, i64)>,
+    /// The programs whose signature we have already asked for: process ID, start time and path.
+    checked: HashSet<(u32, i64, String)>,
     asked_for_known: bool,
     /// Goes up with every "Delete everything".
     round: u32,

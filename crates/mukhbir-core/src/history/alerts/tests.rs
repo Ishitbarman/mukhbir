@@ -524,3 +524,27 @@ fn a_silent_alert_does_not_hold_up_the_next_notification() {
     fixture.look(&[script(3, "b.js")]);
     assert_eq!(fixture.notices(6000), ["node.exe ran a new script: b.js"]);
 }
+
+/// Reading a large program each time it reconnects would keep the computer busy.
+#[test]
+fn a_program_that_reconnects_is_not_checked_again() {
+    let demo = [app(1, r"C:\Demo\demo.exe")];
+    let mut fixture = Fixture::new(&[]);
+    let mut ask = |observed: &[Observed]| {
+        let requests = fixture.history.signatures_to_check(observed);
+        requests.unwrap().len()
+    };
+    assert_eq!([ask(&demo), ask(&[]), ask(&demo)], [1, 0, 0]);
+
+    // The same process under another name is a different file.
+    assert_eq!(ask(&[app(1, r"C:\Demo\renamed.exe")]), 1);
+
+    // Without a start time, it could be another process with the same ID.
+    let mut unknown = app(2, r"C:\Demo\hidden.exe");
+    unknown.process.as_mut().unwrap().started = None;
+    let unknown = [unknown];
+    assert_eq!(
+        [ask(&unknown), ask(&unknown), ask(&[]), ask(&unknown)],
+        [1, 0, 0, 1]
+    );
+}
