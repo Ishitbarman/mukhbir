@@ -37,11 +37,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("shows app name, process ID, IP and port", async () => {
+test("shows app name, process ID, IP, port and state", async () => {
   answer.mockResolvedValue([row()]);
   await open();
   const cells = within(screen.getAllByRole("row")[1]).getAllByRole("cell");
-  expect(cells.map((cell) => cell.textContent).slice(0, 4)).toEqual(["demo.exe", "42", "203.0.113.5", "443"]);
+  expect(cells.map((cell) => cell.textContent)).toEqual(["demo.exe", "42", "203.0.113.5", "443", "established"]);
+  const headings = screen.getAllByRole("columnheader").map((heading) => heading.textContent);
+  expect(headings).toEqual(["App", "Process ID", "IP address", "Port", "State"]);
   expect(answer).toHaveBeenCalledWith("list_connections");
 });
 
