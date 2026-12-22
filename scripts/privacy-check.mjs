@@ -10,7 +10,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { BlockList, isIP } from "node:net";
 import os from "node:os";
-import { pathToFileURL } from "node:url";
 
 const WORDS_FILE = ".privacy-words.local";
 const FORBIDDEN_FILES = /\.(db|sqlite3?|etl|pcap(ng)?|mmdb|log|gif|jpe?g|webp|mp4)$/i;
@@ -115,7 +114,7 @@ function run(mode, value) {
       for (const email of emails.map((item) => item.trim())) {
         if (!/@users\.noreply\.github\.com$|^noreply@github\.com$/.test(email)) report(short, "real email address");
       }
-      const changed = git("diff-tree", "--root", "--no-commit-id", "--name-only", "--diff-filter=d", "-r", "-z", commit);
+      const changed = git("diff-tree", "-m", "--root", "--no-commit-id", "--name-only", "--diff-filter=d", "-r", "-z", commit);
       for (const name of lines(changed)) {
         checkFile(name, () => git("show", `${commit}:${name}`), options, (where, problem) => report(`${short} ${where}`, problem));
       }
@@ -131,7 +130,7 @@ function run(mode, value) {
   console.log(`Privacy check passed (${mode.slice(2)}).`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   try {
     run(process.argv[2], process.argv[3]);
   } catch (error) {
