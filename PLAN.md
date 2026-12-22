@@ -564,6 +564,5 @@ It's a visibility tool, not an antivirus.
 
 **Not confirmed yet**
 - Whether a long, busy recording loses events. *Tested in M5.*
-- Whether firewall rules work alongside third-party firewalls. *Tested in M4.*
 - Whether SignPath accepts our bundled CC BY data. *Asked in M6.*
 - Whether Apple's Network Extension strictly needs the paid programme. I expect so, but the page I read didn't state it clearly.
