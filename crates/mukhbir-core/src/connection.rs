@@ -74,7 +74,8 @@ fn leaves_this_computer(connection: &TcpConnection) -> bool {
         TcpState::Listen | TcpState::TimeWait | TcpState::Closed
     );
     let remote = connection.remote.ip().to_canonical();
-    is_open && !remote.is_loopback() && !remote.is_unspecified()
+    let is_this_computer = remote.is_loopback() || remote == connection.local.ip().to_canonical();
+    is_open && !is_this_computer && !remote.is_unspecified()
 }
 
 fn to_row(connection: &TcpConnection, names: &HashMap<u32, String>) -> ConnectionRow {
@@ -140,6 +141,16 @@ mod tests {
             &HashMap::new(),
         );
         assert_eq!(list, []);
+    }
+
+    #[test]
+    fn hides_connections_to_this_computers_own_address() {
+        let own_address = connection(1, "192.0.2.10:80", TcpState::Established);
+        let mapped = connection(1, "[::ffff:192.0.2.10]:80", TcpState::Established);
+        let neighbour = connection(1, "192.0.2.11:80", TcpState::Established);
+        let list = build_list(&[own_address, mapped, neighbour], &HashMap::new());
+        let addresses: Vec<_> = list.iter().map(|row| row.remote_ip.as_str()).collect();
+        assert_eq!(addresses, ["192.0.2.11"]);
     }
 
     #[test]

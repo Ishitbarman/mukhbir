@@ -28,6 +28,8 @@ fn is_hidden(character: char) -> bool {
         || matches!(character,
             '\u{00AD}' // soft hyphen
             | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{180E}' | '\u{3164}' | '\u{FFA0}'
+            | '\u{17B4}'..='\u{17B5}' // invisible Khmer vowels
+            | '\u{FE00}'..='\u{FE0F}' // variation selectors
             | '\u{200B}'..='\u{200F}' // zero-width characters and direction marks
             | '\u{2028}'..='\u{202E}' // line separators and direction changes
             | '\u{2060}'..='\u{206F}' // invisible operators and direction isolates
@@ -54,7 +56,9 @@ mod tests {
         assert_eq!(safe_label("a\u{202E}b"), "a[U+202E]b");
         assert_eq!(safe_label("a\u{200B}b"), "a[U+200B]b");
         assert_eq!(safe_label("a\nb"), "a[U+000A]b");
+        assert_eq!(safe_label("a\u{17B4}b"), "a[U+17B4]b");
         assert_eq!(safe_label("a\u{2800}b"), "a[U+2800]b");
+        assert_eq!(safe_label("a\u{FE0F}b"), "a[U+FE0F]b");
         assert_eq!(safe_label("a\u{FFF9}b"), "a[U+FFF9]b");
         assert_eq!(safe_label("a\u{E0100}b"), "a[U+E0100]b");
     }

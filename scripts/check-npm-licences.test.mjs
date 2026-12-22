@@ -11,7 +11,8 @@ test("accepts allowed licences and choices", () => {
 });
 
 test("rejects everything else", () => {
-  for (const licence of [undefined, "", "GPL-3.0", "MIT AND GPL-3.0", "GPL-3.0 AND (A OR MIT OR B)", "SEE LICENSE IN x"]) {
+  const grouped = "(MIT OR ISC) AND (GPL-3.0-only OR AGPL-3.0-only)";
+  for (const licence of [grouped, undefined, "", "GPL-3.0", "MIT AND GPL-3.0", "GPL-3.0 AND (A OR MIT OR B)", "SEE LICENSE IN x"]) {
     assert.equal(isAllowed(licence, allowed), false, String(licence));
   }
 });
