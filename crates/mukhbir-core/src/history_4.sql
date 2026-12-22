@@ -22,7 +22,8 @@ CREATE TABLE alerts (
     new_publisher TEXT,
     count         INTEGER NOT NULL DEFAULT 1,
     created       INTEGER NOT NULL,
-    notified      INTEGER, -- NULL until its Windows notification is due, or not wanted.
+    quiet         INTEGER NOT NULL, -- True when it gets no Windows notification.
+    notified      INTEGER,
     dismissed     INTEGER
 ) STRICT;
 

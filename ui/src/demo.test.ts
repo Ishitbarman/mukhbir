@@ -60,3 +60,12 @@ test("alerts are made up, and dismissing works", async () => {
   expect((await demo.live())?.alertCount).toBe(0);
   expect(await demo.startWithWindows()).toBeNull();
 });
+
+test("after deleting, what is online counts as known without an alert", async () => {
+  const { demo } = demoAt();
+  await demo.deleteEverything();
+  const { alerts, known } = await demo.alerts();
+  expect(alerts).toEqual([]);
+  expect(known.length).toBeGreaterThan(0);
+  expect(known.every(({ baseline }) => baseline)).toBe(true);
+});

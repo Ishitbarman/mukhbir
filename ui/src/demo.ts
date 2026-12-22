@@ -185,7 +185,7 @@ export function createDemo(clock: () => number = Date.now): Source {
     deleteEverything: () => {
       begin = clock();
       alerts = [];
-      known = [];
+      known = known.map((app) => ({ ...app, baseline: true, muted: false, firstSeen: begin }));
       return Promise.resolve();
     },
     settings: () => Promise.resolve(settings),

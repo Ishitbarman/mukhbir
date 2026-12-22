@@ -15,23 +15,30 @@ interface Props {
 
 export function AlertsView({ source, search, latest }: Props) {
   const [data, setData] = useState<Alerts>();
-  const [problem, setProblem] = useState<string>();
+  const [readProblem, setReadProblem] = useState<string>();
+  const [problem, setProblem] = useState<string>(); // Of the last thing you clicked.
 
   const load = useCallback(
     () =>
       source.alerts().then(
         (next) => {
           setData(next);
-          setProblem(undefined);
+          setReadProblem(undefined);
         },
-        (error: unknown) => setProblem(String(error)),
+        (error: unknown) => setReadProblem(String(error)),
       ),
     [source],
   );
   useEffect(() => void load(), [load, latest]);
 
   const run = (action: Promise<unknown>) =>
-    void action.then(load, (error: unknown) => setProblem(String(error)));
+    void action.then(
+      () => {
+        setProblem(undefined);
+        return load();
+      },
+      (error: unknown) => setProblem(String(error)),
+    );
   const mute = (appId: number, muted: boolean) => run(source.muteApp(appId, muted));
 
   const wanted = search.trim().toLowerCase();
@@ -58,7 +65,12 @@ export function AlertsView({ source, search, latest }: Props) {
           That didn't work: {problem}.
         </p>
       )}
-      {!data && !problem && <p className="notice">Reading the alerts…</p>}
+      {readProblem && (
+        <p className="warning" role="alert">
+          Couldn't read the alerts: {readProblem}.
+        </p>
+      )}
+      {!data && !readProblem && <p className="notice">Reading the alerts…</p>}
       {data && alerts.length === 0 && (
         <p className="notice">
           {data.alerts.length === 0

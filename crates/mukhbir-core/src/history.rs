@@ -356,10 +356,11 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
 fn still_open(database: &Connection) -> Result<HashMap<Ends, OpenRow>, HistoryError> {
     let mut query = database.prepare(
         "SELECT pid, local_address, remote_ip, remote_port, id, last_seen, process_started,
-                iif(app_id IS NULL, NULL, script_status)
+                iif(app_id IS NULL, NULL, script_status),
+                started <= (SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1)
          FROM connections WHERE ended IS NULL ORDER BY id",
     )?;
-    let rows = query.query_map([], |row| {
+    let rows = query.query_map([alerts::BEGAN], |row| {
         let ends = Ends {
             pid: row.get(0)?,
             local: row.get(1)?,
@@ -371,7 +372,8 @@ fn still_open(database: &Connection) -> Result<HashMap<Ends, OpenRow>, HistoryEr
             id: row.get(4)?,
             last_seen: row.get(5)?,
             process: Known::new(row.get(6)?, script_status.as_deref()),
-            baseline: false,
+            // NULL before alerts have begun. The next look is then the first one.
+            baseline: row.get::<_, Option<bool>>(8)?.unwrap_or(true),
         };
         Ok((ends, open))
     })?;

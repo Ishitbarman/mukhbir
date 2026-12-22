@@ -478,3 +478,49 @@ fn a_file_that_was_busy_is_checked_again() {
     let requests = fixture.history.signatures_to_check(&[]).unwrap();
     assert_eq!(requests.len(), 1, "it is also asked for at the next start");
 }
+
+#[test]
+fn a_late_name_belongs_to_the_first_look_even_after_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("history.db");
+    let complete = app(1, r"C:\Demo\old.exe");
+    let mut nameless = complete.clone();
+    nameless.process = None;
+    let mut later = app(2, r"C:\Demo\later.exe");
+    let process = later.process.take();
+    let mut history = History::open(&file).unwrap();
+    history
+        .record(std::slice::from_ref(&nameless), NOW)
+        .unwrap();
+    history
+        .record(&[nameless, later.clone()], NOW + 1000)
+        .unwrap();
+    drop(history);
+
+    let mut history = History::open(&file).unwrap();
+    later.process = process;
+    history.record(&[complete, later], NOW + 2000).unwrap();
+    let alerts = history.alerts().unwrap().alerts;
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].title, "later.exe went online for the first time");
+}
+
+#[test]
+fn muting_also_stops_a_notification_that_is_waiting() {
+    let mut fixture = Fixture::new(&[script(1, "old.js")]);
+    let id = fixture.history.alerts().unwrap().known[0].id;
+    fixture.look(&[script(2, "a.js")]);
+    fixture.history.set_muted(id, true).unwrap();
+    assert_eq!(fixture.notices(10 * MINUTE), [""; 0]);
+}
+
+#[test]
+fn a_silent_alert_does_not_hold_up_the_next_notification() {
+    let mut fixture = Fixture::new(&[script(1, "old.js")]);
+    let id = fixture.history.alerts().unwrap().known[0].id;
+    fixture.history.set_muted(id, true).unwrap();
+    fixture.look(&[script(2, "a.js")]);
+    fixture.history.set_muted(id, false).unwrap();
+    fixture.look(&[script(3, "b.js")]);
+    assert_eq!(fixture.notices(6000), ["node.exe ran a new script: b.js"]);
+}

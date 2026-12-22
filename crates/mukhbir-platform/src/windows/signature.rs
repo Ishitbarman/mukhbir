@@ -115,18 +115,26 @@ fn in_catalog(path: &[u16], file: &File) -> Signature {
     let Some(mut hash) = catalogs.hash(file) else {
         return Signature::NotChecked;
     };
-    let Some(lists) = catalogs.find(&hash) else {
-        return Signature::NotChecked;
-    };
-    // Several catalogs can list the same file, and one good one is enough.
-    let mut answer = Signature::Unsigned;
-    for list in lists {
-        answer = in_list(&catalogs, &list, &mut hash, path, file);
-        if matches!(answer, Signature::Signed { .. }) {
-            break;
+    let lists = catalogs.find(&hash);
+    combine(lists.into_iter().map(|list| match list {
+        Some(list) => in_list(&catalogs, &list, &mut hash, path, file),
+        None => Signature::NotChecked,
+    }))
+}
+
+/// Several catalogs can list the same file, and one good one is enough. If we couldn't look at
+/// all of them, a good one may be missing, so we don't call the file bad.
+fn combine(answers: impl Iterator<Item = Signature>) -> Signature {
+    let mut result = Signature::Unsigned;
+    for answer in answers {
+        match answer {
+            Signature::Signed { .. } => return answer,
+            Signature::NotChecked => result = answer,
+            _ if result != Signature::NotChecked => result = answer,
+            _ => {}
         }
     }
-    answer
+    result
 }
 
 fn in_list(
@@ -259,8 +267,9 @@ impl Catalogs {
         Some(hash)
     }
 
-    /// The file names of all catalogs that list this hash. `None` when Windows can't say.
-    fn find(&self, hash: &[u8]) -> Option<Vec<[u16; 260]>> {
+    /// The file names of all catalogs that list this hash, with `None` wherever Windows
+    /// couldn't answer.
+    fn find(&self, hash: &[u8]) -> Vec<Option<[u16; 260]>> {
         let mut lists = Vec::new();
         let mut found = 0;
         loop {
@@ -270,7 +279,10 @@ impl Catalogs {
                 (next, GetLastError())
             };
             if next == 0 {
-                return (error == ERROR_NOT_FOUND || !lists.is_empty()).then_some(lists);
+                if error != ERROR_NOT_FOUND {
+                    lists.push(None);
+                }
+                return lists;
             }
             found = next;
             let mut info = CATALOG_INFO {
@@ -278,9 +290,8 @@ impl Catalogs {
                 wszCatalogFile: [0; 260],
             };
             // SAFETY: `found` is valid until the next search, and `info` is writable.
-            if unsafe { CryptCATCatalogInfoFromContext(found, &mut info, 0) }.is_ok() {
-                lists.push(info.wszCatalogFile);
-            }
+            let result = unsafe { CryptCATCatalogInfoFromContext(found, &mut info, 0) };
+            lists.push(result.is_ok().then_some(info.wszCatalogFile));
         }
     }
 }
@@ -373,6 +384,18 @@ mod tests {
             assert_eq!(answer, Signature::Unsigned);
         }
         assert_eq!(read(good.to_str().unwrap()), microsoft());
+    }
+
+    #[test]
+    fn one_good_catalog_is_enough_and_a_missing_one_leaves_it_open() {
+        use Signature::{Invalid, NotChecked, Unsigned};
+        let combine = |answers: &[Signature]| combine(answers.iter().cloned());
+        assert_eq!(combine(&[]), Unsigned);
+        assert_eq!(combine(&[Invalid]), Invalid);
+        assert_eq!(combine(&[Invalid, microsoft()]), microsoft());
+        assert_eq!(combine(&[NotChecked, microsoft()]), microsoft());
+        assert_eq!(combine(&[NotChecked, Invalid]), NotChecked);
+        assert_eq!(combine(&[Invalid, NotChecked]), NotChecked);
     }
 
     #[test]

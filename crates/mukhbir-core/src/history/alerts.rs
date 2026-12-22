@@ -106,8 +106,8 @@ fn add(
 ) -> Result<(), HistoryError> {
     transaction
         .prepare_cached(
-            "INSERT INTO alerts (kind, app_key, script_key, old_publisher, new_publisher, created, notified)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, iif(?7, ?6, NULL))",
+            "INSERT INTO alerts (kind, app_key, script_key, old_publisher, new_publisher, created, quiet)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )?
         .execute(params![
             kind.name(),
@@ -430,7 +430,7 @@ impl History {
 
     fn waiting(&self) -> Result<Vec<Waiting>, HistoryError> {
         let mut query = self.database.prepare_cached(&format!(
-            "{FACTS} WHERE l.notified IS NULL AND l.dismissed IS NULL ORDER BY l.created, l.id"
+            "{FACTS} WHERE l.notified IS NULL AND NOT l.quiet AND l.dismissed IS NULL ORDER BY l.created, l.id"
         ))?;
         let rows = query.query_map([], |row| {
             let kind: String = row.get("kind")?;
@@ -564,6 +564,18 @@ impl History {
             "DELETE FROM muted WHERE app_key = (SELECT key FROM apps WHERE id = ?1)"
         };
         self.database.execute(change, [app_id])?;
+        if muted {
+            // Also those that are still waiting for their notification.
+            self.database.execute(
+                "UPDATE alerts SET quiet = 1 WHERE kind IN (?1, ?2) AND notified IS NULL
+                 AND app_key = (SELECT key FROM apps WHERE id = ?3)",
+                params![
+                    Kind::NewScript.name(),
+                    Kind::UnidentifiedScript.name(),
+                    app_id
+                ],
+            )?;
+        }
         Ok(())
     }
 

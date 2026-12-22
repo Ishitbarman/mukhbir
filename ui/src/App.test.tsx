@@ -618,6 +618,8 @@ test("a failed dismissal is reported", async () => {
   click("Dismiss");
   await wait(0);
   expect(screen.getByRole("alert").textContent).toContain("disk full");
+  await wait(3000); // The page reads the alerts again, which works.
+  expect(screen.getByRole("alert").textContent).toContain("disk full");
 });
 
 test("offers to start with Windows only when installed", async () => {

@@ -13,14 +13,10 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// A copy built from source can move or disappear, so Windows shouldn't start it.
+/// A copy built from source can move or disappear, so Windows shouldn't start it. Only the
+/// installer puts an uninstaller beside Mukhbir.
 fn is_installed() -> bool {
-    let is_build_folder = |path: std::path::PathBuf| {
-        path.parent().is_some_and(|folder| {
-            folder.ends_with("target/debug") || folder.ends_with("target/release")
-        })
-    };
-    std::env::current_exe().is_ok_and(|path| !is_build_folder(path))
+    std::env::current_exe().is_ok_and(|path| path.with_file_name("uninstall.exe").is_file())
 }
 
 pub fn is_on(app: &AppHandle) -> Result<Option<bool>, String> {
