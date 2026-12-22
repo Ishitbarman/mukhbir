@@ -1,7 +1,19 @@
-//! Shared logic for Mukhbir. Nothing in this crate talks to the operating system.
+//! Shared logic for Mukhbir. Nothing in this crate asks the operating system about apps or
+//! connections. The only files it opens are the history database and the location data.
 
 mod connection;
+mod history;
+mod identity;
 mod label;
+mod location;
+mod process;
+mod script;
+mod view;
 
-pub use connection::{ConnectionRow, TcpConnection, TcpState, build_list};
-pub use label::safe_label;
+pub use connection::{TcpConnection, TcpState, UdpListener};
+pub use history::{History, HistoryError, HistoryPage, KEEP_DAYS};
+pub use label::{safe_label, safe_path};
+pub use location::{Location, Locations};
+pub use process::{ProcessInfo, Script, Snapshot};
+pub use script::{ScriptHost, script_argument};
+pub use view::{ConnectionRow, ListenerRow, Observed, connection_rows, listener_rows, observe};

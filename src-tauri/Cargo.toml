@@ -13,10 +13,12 @@ tauri-build = { version = "2.8.1", features = [] }
 [dependencies]
 mukhbir-core.workspace = true
 mukhbir-platform.workspace = true
+serde.workspace = true
 tauri = { version = "2.13.1", features = [] }
 
 [dev-dependencies]
 mukhbir-platform = { workspace = true, features = ["fake"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

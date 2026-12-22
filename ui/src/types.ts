@@ -1,4 +1,4 @@
-// These match the Rust types in crates/mukhbir-core/src/connection.rs.
+// These match the Rust types in crates/mukhbir-core/src and src-tauri/src/monitor.rs.
 
 export type TcpState =
   | "listen"
@@ -14,12 +14,54 @@ export type TcpState =
   | "closed"
   | "unknown";
 
+export type ScriptStatus = "notAHost" | "identified" | "notIdentified" | "needsAdmin";
+
 export interface ConnectionRow {
   id: string;
+  /** The most helpful short name, such as "node: vite". */
+  title: string;
   /** null when the process ended before its name could be read. */
   appName: string | null;
+  /** null when Windows hides it from apps without admin rights. */
+  appPath: string | null;
   pid: number;
+  services: string[];
+  scriptStatus: ScriptStatus;
+  scriptPath: string | null;
+  scriptPackage: string | null;
   remoteIp: string;
   remotePort: number;
-  state: TcpState;
+  homeNetwork: boolean;
+  countryCode: string | null;
+  country: string | null;
+  owner: string | null;
+  asn: number | null;
+  domain: string | null;
+  domainSource: string | null;
+  /** Only in the live list. */
+  state: TcpState | null;
+  /** Only in the history, in milliseconds since 1970. */
+  started: number | null;
+  ended: number | null;
+}
+
+export interface ListenerRow {
+  id: string;
+  title: string;
+  appPath: string | null;
+  pid: number;
+  port: number;
+}
+
+export interface LiveView {
+  connections: ConnectionRow[];
+  listeners: ListenerRow[];
+  hasLocations: boolean;
+  historyProblem: string | null;
+}
+
+export interface HistoryPage {
+  rows: ConnectionRow[];
+  /** True when older matches were left out. */
+  more: boolean;
 }

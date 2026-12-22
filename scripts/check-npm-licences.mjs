@@ -25,6 +25,7 @@ export function isAllowed(licence, allowed) {
   return plain.split(" AND ").every(isListed);
 }
 
+if (import.meta.main === undefined) throw new Error("This script needs Node.js 26 or newer.");
 if (import.meta.main) {
   const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
   const entries = Object.entries(packages).filter(([name]) => name !== "");

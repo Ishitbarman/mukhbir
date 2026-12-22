@@ -3,7 +3,7 @@
   "productName": "Mukhbir",
   "identifier": "io.github.ishitbarman.mukhbir",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run data -- --optional && npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
@@ -12,8 +12,8 @@
     "windows": [
       {
         "title": "Mukhbir",
-        "width": 900,
-        "height": 640,
+        "width": 1160,
+        "height": 720,
         "minWidth": 520,
         "minHeight": 360,
         "backgroundColor": "#0b1014"

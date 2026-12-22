@@ -12,7 +12,12 @@ publish = false
 [workspace.dependencies]
 mukhbir-core = { path = "crates/mukhbir-core" }
 mukhbir-platform = { path = "crates/mukhbir-platform" }
+maxminddb = "0.34.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+tempfile = "3.27.0"
 thiserror = "2.0.21"
 
 [workspace.lints.rust]
