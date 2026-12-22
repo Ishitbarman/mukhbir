@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { count } from "./rows";
 import type { Source } from "./source";
-import type { AlertRow, Alerts, KnownApp } from "./types";
+import type { AlertRow, Alerts, KnownApp, LiveView } from "./types";
 
 /** Muting is about scripts, so only these alerts offer it. */
 const ABOUT_SCRIPTS = ["newScript", "unidentifiedScript"];
@@ -9,11 +9,11 @@ const ABOUT_SCRIPTS = ["newScript", "unidentifiedScript"];
 interface Props {
   source: Source;
   search: string;
-  /** Changes whenever there is an alert more or less. */
-  alertCount: number;
+  /** A new one every second. An alert can change after it appears, such as once its publisher is known. */
+  latest: LiveView | undefined;
 }
 
-export function AlertsView({ source, search, alertCount }: Props) {
+export function AlertsView({ source, search, latest }: Props) {
   const [data, setData] = useState<Alerts>();
   const [problem, setProblem] = useState<string>();
 
@@ -28,7 +28,7 @@ export function AlertsView({ source, search, alertCount }: Props) {
       ),
     [source],
   );
-  useEffect(() => void load(), [load, alertCount]);
+  useEffect(() => void load(), [load, latest]);
 
   const run = (action: Promise<unknown>) =>
     void action.then(load, (error: unknown) => setProblem(String(error)));

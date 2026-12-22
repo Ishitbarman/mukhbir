@@ -46,7 +46,9 @@ fn main() {
 
             window::add_tray_icon(app)?;
             window::open_alerts_on_click(app, monitor.clone())?;
-            if !std::env::args().any(|argument| argument == autostart::IN_TRAY) {
+            if std::env::args().any(|argument| argument == autostart::IN_TRAY) {
+                window::stay_in_tray(app.handle());
+            } else {
                 window::show(app.handle());
             }
 

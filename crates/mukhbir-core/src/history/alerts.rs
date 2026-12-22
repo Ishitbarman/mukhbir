@@ -272,7 +272,7 @@ impl History {
         if !std::mem::replace(&mut self.asked_for_known, true) {
             let mut query = self.database.prepare(
                 "SELECT key, path FROM apps WHERE path IS NOT NULL
-                 AND key NOT IN (SELECT app_key FROM signatures)",
+                 AND key NOT IN (SELECT app_key FROM signatures WHERE state <> 'notChecked')",
             )?;
             for row in query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
                 let (app_key, path) = row?;
@@ -365,7 +365,8 @@ impl History {
                         signature.state(),
                         signature.publisher(),
                         request.path,
-                        stamp,
+                        // Without a stamp, it's tried again the next time the program starts.
+                        stamp.filter(|_| *signature != Signature::NotChecked),
                         *signature == Signature::NotChecked,
                         now
                     ],

@@ -56,6 +56,13 @@ pub fn open_alerts_on_click(
     })
 }
 
+/// Windows started Mukhbir, so the window stays closed until someone asks for it.
+pub fn stay_in_tray(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        pause_when_unseen(&window.as_ref().window());
+    }
+}
+
 pub fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN) {
         // If one of these fails, the others can still help.

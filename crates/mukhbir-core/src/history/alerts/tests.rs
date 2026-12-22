@@ -447,3 +447,22 @@ fn some_things_are_said_only_once() {
     let fixture = fixture.restart();
     assert!(!fixture.history.first_time("hint").unwrap());
 }
+
+/// A virus scanner can hold a new file for a moment. That must not stop us from ever knowing its
+/// publisher, or a later swap would go unnoticed.
+#[test]
+fn a_file_that_was_busy_is_checked_again() {
+    let demo = app(1, r"C:\Demo\demo.exe");
+    let mut fixture = Fixture::new(std::slice::from_ref(&demo));
+    let demo = std::slice::from_ref(&demo);
+    let request = fixture.history.signatures_to_check(demo).unwrap().remove(0);
+    fixture
+        .history
+        .save_signature(&request, &Signature::NotChecked, Some("1"), NOW)
+        .unwrap();
+    assert!(fixture.history.needs_check(&request, Some("1")).unwrap());
+
+    let mut fixture = fixture.restart();
+    let requests = fixture.history.signatures_to_check(&[]).unwrap();
+    assert_eq!(requests.len(), 1, "it is also asked for at the next start");
+}

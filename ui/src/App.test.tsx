@@ -582,6 +582,15 @@ test("a new alert appears while the page is open", async () => {
   expect(screen.getByRole("heading", { name: scriptAlert.title })).toBeTruthy();
 });
 
+test("an alert is corrected when its publisher becomes known", async () => {
+  live.mockImplementation(() => Promise.resolve(view([], { alertCount: 1 })));
+  alerts.mockResolvedValue({ alerts: [{ ...scriptAlert, text: "Its signature couldn't be checked." }], known: [] });
+  await openAlerts();
+  alerts.mockResolvedValue({ alerts: [{ ...scriptAlert, text: "The publisher is Demo Ltd." }], known: [] });
+  await wait(1000);
+  expect(screen.getByText("The publisher is Demo Ltd.")).toBeTruthy();
+});
+
 test("clicking a notification opens the alerts, but only once", async () => {
   await openGlobe();
   live.mockResolvedValue(view([], { alertsWanted: 1 }));

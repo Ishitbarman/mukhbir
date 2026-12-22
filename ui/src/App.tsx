@@ -198,7 +198,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
               }}
             />
           )}
-          {tab === "alerts" && <AlertsView source={source} search={search} alertCount={view?.alertCount ?? 0} />}
+          {tab === "alerts" && <AlertsView source={source} search={search} latest={view} />}
           {showsNow && live.status === "loading" && <p className="notice">Reading connections…</p>}
           {showsNow && live.status === "failed" && (
             <p className="notice" role="alert">
