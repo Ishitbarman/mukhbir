@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/mukhbir-core", "crates/mukhbir-platform", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/Ishitbarman/mukhbir"
+publish = false
+
+[workspace.dependencies]
+mukhbir-core = { path = "crates/mukhbir-core" }
+mukhbir-platform = { path = "crates/mukhbir-platform" }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"

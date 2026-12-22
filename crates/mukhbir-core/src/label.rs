@@ -1,0 +1,63 @@
+//! Makes names chosen by other programs safe to show.
+
+const MAX_CHARS: usize = 120;
+
+/// Makes hidden characters visible and shortens very long names.
+///
+/// A program can put invisible characters in its name to look like another one. For
+/// example, U+202E reverses the text after it. We show such characters as `[U+202E]`.
+/// This doesn't escape HTML: the interface only ever shows names as plain text.
+pub fn safe_label(name: &str) -> String {
+    let mut label = String::new();
+    for (index, character) in name.chars().enumerate() {
+        if index == MAX_CHARS {
+            label.push('…');
+            break;
+        }
+        if is_hidden(character) {
+            label.push_str(&format!("[U+{:04X}]", u32::from(character)));
+        } else {
+            label.push(character);
+        }
+    }
+    label
+}
+
+fn is_hidden(character: char) -> bool {
+    character.is_control()
+        || matches!(character,
+            '\u{00AD}' // soft hyphen
+            | '\u{034F}' | '\u{061C}' | '\u{115F}' | '\u{1160}' | '\u{180E}' | '\u{3164}' | '\u{FFA0}'
+            | '\u{200B}'..='\u{200F}' // zero-width characters and direction marks
+            | '\u{2028}'..='\u{202E}' // line separators and direction changes
+            | '\u{2060}'..='\u{206F}' // invisible operators and direction isolates
+            | '\u{FEFF}' // byte order mark
+            | '\u{E0000}'..='\u{E007F}' // invisible tag characters
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_label;
+
+    #[test]
+    fn leaves_normal_names_alone() {
+        for name in ["demo.exe", "मुखबिर.exe", "日本語 app.exe", "<b>&\"'.exe"] {
+            assert_eq!(safe_label(name), name);
+        }
+    }
+
+    #[test]
+    fn makes_hidden_characters_visible() {
+        assert_eq!(safe_label("a\u{202E}b"), "a[U+202E]b");
+        assert_eq!(safe_label("a\u{200B}b"), "a[U+200B]b");
+        assert_eq!(safe_label("a\nb"), "a[U+000A]b");
+    }
+
+    #[test]
+    fn shortens_very_long_names() {
+        let label = safe_label(&"é".repeat(5000));
+        assert_eq!(label.chars().count(), 121);
+        assert!(label.ends_with('…'));
+    }
+}
