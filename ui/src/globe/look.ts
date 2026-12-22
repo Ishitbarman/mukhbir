@@ -1,4 +1,5 @@
 // How the globe looks and moves. These are safe to play with: save, and the app updates.
+// A colour can be a code like "#ffb454" or a name like "orange".
 
 export const COLOURS = {
   land: "#5f8391",

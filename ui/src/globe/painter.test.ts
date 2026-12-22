@@ -113,3 +113,16 @@ test("finds the country at a point on its line", () => {
   expect(painter.find(brazilOnScreen?.x ?? 0, brazilOnScreen?.y ?? 0)).toBe("BR");
   expect(painter.find(1, 1)).toBeUndefined();
 });
+
+test("a line can be clicked anywhere, even when zoomed in", () => {
+  show([brazil], { calm: true });
+  painter.zoomBy(6);
+  during(100);
+  const { route } = painter["lines"].get("BR") ?? { route: [] };
+  const shown = route.slice(20).filter(({ visible }) => visible);
+  expect(shown.length).toBeGreaterThan(10);
+  for (let i = 1; i < shown.length; i++) {
+    const [x, y] = [(shown[i - 1].x + shown[i].x) / 2, (shown[i - 1].y + shown[i].y) / 2];
+    expect(painter.find(x, y)).toBe("BR");
+  }
+});

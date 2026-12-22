@@ -142,10 +142,12 @@ export class Painter {
     let nearest = 9;
     for (const [code, { route, end }] of this.lines) {
       // Lines meet at home, so nobody can tell them apart there.
-      for (const point of [...route.slice(STEPS / 4), end]) {
-        const distance = Math.hypot(point.x - x, point.y - y);
-        if (point.visible && distance < nearest) [best, nearest] = [code, distance];
-      }
+      const points = [...route.slice(STEPS / 4), end];
+      points.forEach((point, index) => {
+        const before = points[Math.max(0, index - 1)];
+        const distance = distanceToLine({ x, y }, before, point);
+        if (point.visible && before.visible && distance < nearest) [best, nearest] = [code, distance];
+      });
     }
     return best;
   }
@@ -278,9 +280,9 @@ export class Painter {
 
 function drawBall(context: CanvasRenderingContext2D, x: number, y: number, radius: number) {
   const air = context.createRadialGradient(x, y, radius * 0.97, x, y, radius * 1.16);
-  air.addColorStop(0, `${COLOURS.air}66`);
-  air.addColorStop(0.25, `${COLOURS.air}22`);
-  air.addColorStop(1, `${COLOURS.air}00`);
+  air.addColorStop(0, faded(COLOURS.air, 40));
+  air.addColorStop(0.25, faded(COLOURS.air, 13));
+  air.addColorStop(1, faded(COLOURS.air, 0));
   context.fillStyle = air;
   circle(context, x, y, radius * 1.16);
   const sea = context.createRadialGradient(x - radius * 0.35, y - radius * 0.4, radius * 0.1, x, y, radius);
@@ -292,9 +294,9 @@ function drawBall(context: CanvasRenderingContext2D, x: number, y: number, radiu
 
 function drawGlow(context: CanvasRenderingContext2D, { x, y }: Point, size: number) {
   const glow = context.createRadialGradient(x, y, 0, x, y, size);
-  glow.addColorStop(0, `${COLOURS.home}88`);
-  glow.addColorStop(0.3, `${COLOURS.home}33`);
-  glow.addColorStop(1, `${COLOURS.home}00`);
+  glow.addColorStop(0, faded(COLOURS.home, 53));
+  glow.addColorStop(0.3, faded(COLOURS.home, 20));
+  glow.addColorStop(1, faded(COLOURS.home, 0));
   context.fillStyle = glow;
   circle(context, x, y, size);
   context.fillStyle = COLOURS.home;
@@ -318,7 +320,9 @@ function drawLine(context: CanvasRenderingContext2D, line: Line, start: Point | 
       trace(context, route);
     }
   }
-  if (end.visible) {
+  // At home, the glow already shows where it is.
+  const isAtHome = start !== undefined && route.length === 0;
+  if (end.visible && !isAtHome) {
     context.globalAlpha = strength;
     context.fillStyle = COLOURS.away;
     circle(context, end.x, end.y, 3);
@@ -350,6 +354,17 @@ function at(route: Point[], t: number): Point {
   const part = position % 1;
   return { ...a, x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part, visible: a.visible && b.visible };
 }
+
+/** How far a point is from the straight piece between `a` and `b`. */
+function distanceToLine({ x, y }: { x: number; y: number }, a: Point, b: Point): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const along = ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1);
+  const t = Math.min(1, Math.max(0, along));
+  return Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
+}
+
+/** Works with every way to write a colour, such as "orange" and "#ffb454". */
+const faded = (colour: string, percent: number) => `color-mix(in srgb, ${colour} ${percent}%, transparent)`;
 
 function trace(context: CanvasRenderingContext2D, route: Point[]) {
   context.beginPath();

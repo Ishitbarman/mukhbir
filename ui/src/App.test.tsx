@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { LINE_STAYS_MS } from "./globe/look";
 import { row } from "./testing";
 import type { ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
 
@@ -125,7 +126,7 @@ test("a closed line stays for a moment, then goes", async () => {
   await openGlobe();
   await wait(1000);
   expect(screen.getByRole("button", { name: /Germany/ }).textContent).toBe("Germany closed");
-  await wait(7000);
+  await wait(LINE_STAYS_MS + 3000);
   expect(screen.queryByRole("button", { name: /Germany/ })).toBeNull();
 });
 

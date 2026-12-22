@@ -307,7 +307,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 2. Let you choose your home location, since finding it automatically would mean asking an outside service.
 3. Animate a line for each new connection, and merge lines to the same place.
 4. Click a line to open the details panel from M1.
-5. Limit the number of lines, pause when hidden, and add a reduced-motion setting.
+5. Limit the number of lines (one for each country), pause when hidden, and add a reduced-motion setting.
 6. Add a flat map as an option.
 7. Add a demo mode with made-up connections, clearly labelled "Demo", for screenshots and the README GIF.
 
