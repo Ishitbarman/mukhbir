@@ -2,7 +2,7 @@
 //! <https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable>
 
 use std::mem::{offset_of, size_of};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV6};
 
 use mukhbir_core::{TcpConnection, TcpState};
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
@@ -99,12 +99,14 @@ fn from_ipv4_row(row: &MIB_TCPROW_OWNER_PID) -> TcpConnection {
 }
 
 fn from_ipv6_row(row: &MIB_TCP6ROW_OWNER_PID) -> TcpConnection {
-    let local = Ipv6Addr::from(row.ucLocalAddr);
-    let remote = Ipv6Addr::from(row.ucRemoteAddr);
+    // The scope says which network a link-local address belongs to.
+    let address = |ip: [u8; 16], raw_port, scope| {
+        SocketAddr::V6(SocketAddrV6::new(ip.into(), port(raw_port), 0, scope))
+    };
     TcpConnection {
         pid: row.dwOwningPid,
-        local: SocketAddr::from((local, port(row.dwLocalPort))),
-        remote: SocketAddr::from((remote, port(row.dwRemotePort))),
+        local: address(row.ucLocalAddr, row.dwLocalPort, row.dwLocalScopeId),
+        remote: address(row.ucRemoteAddr, row.dwRemotePort, row.dwRemoteScopeId),
         state: state(row.dwState),
     }
 }
@@ -161,6 +163,16 @@ mod tests {
             state: TcpState::Established,
         };
         assert_eq!(from_ipv4_row(&row), expected);
+    }
+
+    #[test]
+    fn keeps_the_same_ipv6_address_on_two_networks_apart() {
+        let row = |scope| MIB_TCP6ROW_OWNER_PID {
+            ucRemoteAddr: std::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1).octets(),
+            dwRemoteScopeId: scope,
+            ..Default::default()
+        };
+        assert_ne!(from_ipv6_row(&row(3)), from_ipv6_row(&row(4)));
     }
 
     #[test]

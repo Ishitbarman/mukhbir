@@ -18,18 +18,22 @@ const ALLOWED_FOR_BUILDING = new Set(["CC-BY-4.0", "MPL-2.0"]);
 
 /** Understands "MIT", "(MIT OR GPL-3.0)" and "MIT AND ISC". Anything else fails. */
 export function isAllowed(licence, allowed) {
-  const plain = String(licence ?? "").replace(/^\((.*)\)$/, "$1");
-  if (plain.includes(" OR ")) return plain.split(" OR ").some((part) => allowed.has(part));
-  return plain.split(" AND ").every((part) => allowed.has(part));
+  const plain = String(licence ?? "").replace(/^\(([^()]*)\)$/, "$1");
+  const isListed = (part) => allowed.has(part);
+  if (!plain.includes(" AND ")) return plain.split(" OR ").some(isListed);
+  // A mix of AND, OR and brackets never matches a listed name, so it fails.
+  return plain.split(" AND ").every(isListed);
 }
 
-const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
-const entries = Object.entries(packages).filter(([name]) => name !== "");
-const problems = entries.filter(([, info]) => {
-  const allowed = info.dev ? new Set([...ALLOWED, ...ALLOWED_FOR_BUILDING]) : ALLOWED;
-  return !isAllowed(info.license, allowed);
-});
+if (import.meta.main) {
+  const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
+  const entries = Object.entries(packages).filter(([name]) => name !== "");
+  const problems = entries.filter(([, info]) => {
+    const allowed = info.dev ? new Set([...ALLOWED, ...ALLOWED_FOR_BUILDING]) : ALLOWED;
+    return !isAllowed(info.license, allowed);
+  });
 
-for (const [name, info] of problems) console.error(`${name}: ${info.license ?? "no licence given"}`);
-console.log(`Checked ${entries.length} npm packages, ${problems.length} with a licence problem.`);
-process.exitCode = problems.length > 0 ? 1 : 0;
+  for (const [name, info] of problems) console.error(`${name}: ${info.license ?? "no licence given"}`);
+  console.log(`Checked ${entries.length} npm packages, ${problems.length} with a licence problem.`);
+  process.exitCode = problems.length > 0 ? 1 : 0;
+}

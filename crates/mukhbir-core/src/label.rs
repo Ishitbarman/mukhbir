@@ -31,8 +31,10 @@ fn is_hidden(character: char) -> bool {
             | '\u{200B}'..='\u{200F}' // zero-width characters and direction marks
             | '\u{2028}'..='\u{202E}' // line separators and direction changes
             | '\u{2060}'..='\u{206F}' // invisible operators and direction isolates
+            | '\u{2800}' // blank braille pattern
             | '\u{FEFF}' // byte order mark
-            | '\u{E0000}'..='\u{E007F}' // invisible tag characters
+            | '\u{FFF9}'..='\u{FFFB}' // annotation marks
+            | '\u{E0000}'..='\u{E01EF}' // invisible tags and variation selectors
         )
 }
 
@@ -52,6 +54,9 @@ mod tests {
         assert_eq!(safe_label("a\u{202E}b"), "a[U+202E]b");
         assert_eq!(safe_label("a\u{200B}b"), "a[U+200B]b");
         assert_eq!(safe_label("a\nb"), "a[U+000A]b");
+        assert_eq!(safe_label("a\u{2800}b"), "a[U+2800]b");
+        assert_eq!(safe_label("a\u{FFF9}b"), "a[U+FFF9]b");
+        assert_eq!(safe_label("a\u{E0100}b"), "a[U+E0100]b");
     }
 
     #[test]
