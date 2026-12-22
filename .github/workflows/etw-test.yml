@@ -1,0 +1,27 @@
+# Runs the throwaway ETW test on GitHub's own Windows machine, which has admin rights.
+name: ETW test
+
+on:
+  push:
+    branches: [etw-test]
+
+permissions:
+  contents: read
+
+jobs:
+  etw:
+    name: Live events as admin
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/etw-test
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo run --locked
