@@ -15,6 +15,7 @@
     "test": "npm run test:ui && npm run test:scripts",
     "test:ui": "vitest run",
     "test:scripts": "node --test scripts/",
+    "data": "node scripts/fetch-data.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

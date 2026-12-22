@@ -130,6 +130,7 @@ function run(mode, value) {
   console.log(`Privacy check passed (${mode.slice(2)}).`);
 }
 
+if (import.meta.main === undefined) throw new Error("This script needs Node.js 26 or newer.");
 if (import.meta.main) {
   try {
     run(process.argv[2], process.argv[3]);

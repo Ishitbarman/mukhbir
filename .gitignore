@@ -17,3 +17,7 @@ PLAN.local.md
 *.pcap*
 *.log
 /private/
+
+# Downloaded by scripts/fetch-data.mjs
+/data/*.mmdb
+/data/*.part
