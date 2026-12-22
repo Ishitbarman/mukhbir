@@ -209,7 +209,7 @@ mod tests {
         let rule = Rule::block(&id, &program);
 
         firewall.change(&Change::Block(rule.clone()), 0).unwrap();
-        assert_eq!(firewall.blocks().unwrap(), [rule.clone()]);
+        assert_eq!(firewall.blocks().unwrap(), std::slice::from_ref(&rule));
         assert_eq!(
             firewall.change(&Change::Block(rule), 0),
             Err(ChangeError::Refused(Outcome::NotOurs)),
