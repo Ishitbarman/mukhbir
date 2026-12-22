@@ -5,6 +5,7 @@
 
 use std::ffi::c_void;
 use std::fs::File;
+use std::io::Seek;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
@@ -113,13 +114,22 @@ fn in_catalog(path: &[u16], file: &File) -> Signature {
         return Signature::NotChecked;
     };
     let Some(mut hash) = catalogs.hash(file) else {
-        return Signature::NotChecked;
+        // Windows gives up on a program with a damaged signature table, although it still runs.
+        return if can_be_read(file) {
+            Signature::Unsigned
+        } else {
+            Signature::NotChecked
+        };
     };
     let lists = catalogs.find(&hash);
     combine(lists.into_iter().map(|list| match list {
         Some(list) => in_list(&catalogs, &list, &mut hash, path, file),
         None => Signature::NotChecked,
     }))
+}
+
+fn can_be_read(mut file: &File) -> bool {
+    file.rewind().is_ok() && std::io::copy(&mut file, &mut std::io::sink()).is_ok()
 }
 
 /// Several catalogs can list the same file, and one good one is enough. If we couldn't look at
@@ -396,6 +406,34 @@ mod tests {
         assert_eq!(combine(&[NotChecked, microsoft()]), microsoft());
         assert_eq!(combine(&[NotChecked, Invalid]), NotChecked);
         assert_eq!(combine(&[Invalid, NotChecked]), NotChecked);
+    }
+
+    /// Such a file still runs, so "couldn't check" would hide a swapped app.
+    #[test]
+    fn a_damaged_signature_table_is_not_an_excuse() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("demo.exe");
+        let original = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let start = u32::from_le_bytes(original[0x3C..0x40].try_into().unwrap()) as usize;
+        // In a 64-bit program, the place and size of the signatures are 168 bytes after "PE".
+        let table = start + 24 + 112 + 4 * 8;
+        let end = original.len() as u32;
+        for (place, size) in [
+            (end + 4096, 4096),
+            (end - 8, 4096),
+            (u32::MAX - 7, 8),
+            (8, u32::MAX),
+        ] {
+            let mut bytes = original.clone();
+            bytes[table..table + 4].copy_from_slice(&place.to_le_bytes());
+            bytes[table + 4..table + 8].copy_from_slice(&size.to_le_bytes());
+            std::fs::write(&file, bytes).unwrap();
+            let answer = read(file.to_str().unwrap());
+            assert!(
+                [Signature::Unsigned, Signature::Invalid].contains(&answer),
+                "{place} {size} {answer:?}"
+            );
+        }
     }
 
     #[test]

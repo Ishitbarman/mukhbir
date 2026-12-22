@@ -103,6 +103,7 @@ export function AlertsView({ source, search, latest }: Props) {
           <li>
             A replaced app whose file can't be read. It says "couldn't check" in the list above, but gives no alert.
           </li>
+          <li>A replaced app that hides itself and then puts the real file back.</li>
           <li>Harmful software that runs as you and tells Windows to trust its own certificate.</li>
           <li>Anything that happens while Mukhbir isn't running.</li>
         </ul>

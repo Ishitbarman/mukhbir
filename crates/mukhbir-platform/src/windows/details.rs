@@ -57,6 +57,8 @@ fn path(process: HANDLE) -> Option<String> {
 /// Asks Windows itself instead of the process, because any program can refuse to be looked at.
 /// Without this, it could go online without an alert.
 ///
+/// It's the path from when the program started, even if its file was renamed since.
+///
 /// Microsoft doesn't document this question, so it may stop working. We then have only a name.
 pub fn path_without_access(pid: u32) -> Option<String> {
     /// `SYSTEM_PROCESS_ID_INFORMATION` in Windows.
@@ -160,5 +162,28 @@ mod tests {
             Some(r"D:\demo.exe")
         );
         assert_eq!(path(r"\Device\Other\demo.exe"), None);
+    }
+
+    /// A swapped app could rename itself and put the real one back. The usual question sees that.
+    /// The other one doesn't, which is one of the limits in PLAN.md.
+    #[test]
+    fn a_renamed_program_is_found_under_its_new_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let [old, new] = ["old.exe", "new.exe"].map(|name| folder.path().join(name));
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", &old).unwrap();
+        let mut child = std::process::Command::new(&old)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        let paths = [
+            read(child.id()).unwrap().path,
+            path_without_access(child.id()),
+        ];
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let names = paths.map(|path| path.unwrap().rsplit('\\').next().unwrap().to_string());
+        assert_eq!(names, ["new.exe", "old.exe"]);
     }
 }
