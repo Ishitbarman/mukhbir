@@ -25,6 +25,13 @@ export function countryLabel(row: ConnectionRow): string {
   return row.homeNetwork ? "Your network" : (row.country ?? "Unknown");
 }
 
+/** Each country once, from A to Z. The chosen one stays, even when its last connection has closed. */
+export function countries(rows: ConnectionRow[], chosen: string): string[] {
+  const names = new Set(rows.map((row) => row.country ?? "").concat(chosen));
+  names.delete("");
+  return [...names].sort(natural.compare);
+}
+
 export function matches(row: ConnectionRow, search: string): boolean {
   const text = [
     row.title,

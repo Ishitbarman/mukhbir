@@ -127,6 +127,44 @@ test("counts each app once", async () => {
   expect(screen.getByText("2 apps online, 3 connections")).toBeTruthy();
 });
 
+const country = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Country" });
+const choose = (value: string) => fireEvent.change(country(), { target: { value } });
+const elsewhere = row({ id: "4", title: "far.exe", country: "Otherland", countryCode: "XO" });
+const atHome = row({ id: "5", title: "home.exe", homeNetwork: true, country: null, countryCode: null });
+
+test("shows only the chosen country", async () => {
+  live.mockResolvedValue(view([elsewhere, row(), other, atHome]));
+  await open();
+  // Each country once, in order. The home network isn't a country.
+  expect([...country().options].map((option) => option.text)).toEqual(["All countries", "Exampleland", "Otherland"]);
+  choose("Otherland");
+  expect(apps()).toEqual(["far.exe"]);
+  choose("");
+  expect(apps()).toHaveLength(4);
+});
+
+test("the chosen country works together with the search", async () => {
+  live.mockResolvedValue(view([row(), other, elsewhere]));
+  await open();
+  choose("Exampleland");
+  type("other");
+  expect(apps()).toEqual(["other.exe"]);
+});
+
+test("keeps the chosen country after its last connection closes", async () => {
+  live.mockResolvedValueOnce(view([row(), elsewhere])).mockResolvedValue(view([row()]));
+  await open();
+  choose("Otherland");
+  await wait(1000);
+  expect(country().value).toBe("Otherland");
+  expect(screen.getByText("No open connection matches.")).toBeTruthy();
+});
+
+test("offers the country filter only for live connections", async () => {
+  await openHistory();
+  expect(screen.queryByRole("combobox")).toBeNull();
+});
+
 test("shows a hostile name as plain text", async () => {
   const name = '<img src=x onerror="alert(1)">.exe';
   live.mockResolvedValue(view([row({ title: name, owner: name, services: [name], scriptPath: name })]));
