@@ -47,9 +47,10 @@ test("passes a clean history", () => {
 });
 
 test("finds a leak that exists only in a merge commit", () => {
-  assert.throws(() => git("merge", "-q", "other"), "the merge should conflict");
+  assert.throws(() => git("merge", "-q", "--no-ff", "other"), "the merge should conflict");
   save("a.txt", `resolved ${realAddress}\n`);
   commit("merge");
+  assert.equal(git("show", "-s", "--format=%P", "HEAD").toString().trim().split(" ").length, 2, "not a merge commit");
   const result = check(path.join(scripts, "privacy-check.mjs"), "--history", "HEAD");
   assert.equal(result.status, 1);
   assert.ok(!result.stderr.includes(realAddress));

@@ -99,7 +99,8 @@ fn from_ipv4_row(row: &MIB_TCPROW_OWNER_PID) -> TcpConnection {
 }
 
 fn from_ipv6_row(row: &MIB_TCP6ROW_OWNER_PID) -> TcpConnection {
-    // The scope says which network a link-local address belongs to.
+    // The scope says which network a link-local address belongs to. We only use it to tell
+    // connections apart, so its byte order is not converted. Convert it before showing it.
     let address = |ip: [u8; 16], raw_port, scope| {
         SocketAddr::V6(SocketAddrV6::new(ip.into(), port(raw_port), 0, scope))
     };
