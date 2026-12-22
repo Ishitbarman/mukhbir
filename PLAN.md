@@ -77,7 +77,7 @@ Mukhbir never reads the contents of traffic, and nothing it records leaves your 
 | Difficulty | Low | Medium to high |
 
 - **Decision:** poll by default, and use ETW only when you allow admin rights.
-- **Rights are disputed.** Microsoft allows [admins and the Performance Log Users group](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracea) to control trace sessions. [Velociraptor](https://docs.velociraptor.app/artifact_references/pages/windows.etw.kernelnetwork) says this network provider works only as SYSTEM, while RustNet says admin may be enough. We test this right after milestone 1, because milestone 5 depends on it.
+- **Admin is enough.** The sources disagreed, so we tested it. Microsoft allows [admins and the Performance Log Users group](https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-starttracea) to control trace sessions. [Velociraptor](https://docs.velociraptor.app/artifact_references/pages/windows.etw.kernelnetwork) says this network provider works only as SYSTEM, while RustNet says admin may be enough. Our test (below) worked as an ordinary admin.
 - ETW [can lose events](https://learn.microsoft.com/en-us/windows/win32/etw/about-event-tracing) under load. Any loss marks the report "incomplete".
 
 ### Install Watch: linking connections to an install
@@ -287,13 +287,18 @@ Hidden features leave a short note that explains why. Data sent per app is **not
 **Your change:** add a filter that shows only one country.
 **Main risk:** a poor database design is painful to change later, so its tests come first.
 
-### Between M1b and M2: a one-evening ETW test
+### Between M1b and M2: a one-evening ETW test (done)
 
-A small throwaway program that you run as admin. It answers these questions, and if admin isn't enough, I'll bring you options before we go further:
-- Do we receive network, process and DNS events as admin?
-- Does a connection inside the laptop produce an event? The Install Watch self-test depends on it.
-- Are the process ID and sequence number right, and can we turn Windows device paths into normal ones?
-- Do the lost-event counters work when we overload it on purpose?
+A small throwaway program, run as admin. All 16 checks passed, including on GitHub's Windows machine:
+
+| Question | Answer |
+|---|---|
+| Do network, process and DNS events arrive as admin? | Yes, even for a process that lives a few milliseconds |
+| Does a connection inside the laptop produce an event? | Yes, IPv4 and IPv6, so the Install Watch self-test can work |
+| Are the process ID and sequence number right, and can we turn Windows device paths into normal ones? | Yes, but only the process ID **inside** a network event. The one in its header sometimes names another process. |
+| Do the lost-event counters work when we overload it on purpose? | Yes. Received plus lost added up to exactly what was sent. |
+
+Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-test` branch as a reference.
 
 ### M2: Live globe
 
@@ -381,18 +386,21 @@ A small throwaway program that you run as admin. It answers these questions, and
 **Tasks**
 1. Add a `record` command to the helper, in the strict order from the research section: listen, confirm events, snapshot, then open the terminal.
 2. Build the process tree, merge the snapshot with the events, and link connections to the tree.
+   Use the process ID **inside** each network event, never the one in the header. The header can name another process.
 3. Add DNS events, so real domain names appear.
 4. Open the recording terminal **without** admin rights. Start `powershell.exe` directly, because Windows Terminal may hand the work to a window that's already open and break the tree.
 5. Build the report: an "INCOMPLETE" banner first if anything was lost, then summary, new servers, process tree, unrelated activity and limits.
 6. Compare servers by domain. If there's no domain, any unseen IP counts as new, with context such as "new address on a network you've used before (Amazon)". A familiar owner **never** hides a new server, because attackers rent space on Amazon and Cloudflare too.
 7. Export the report as a file, after showing you what's in it.
 8. Clean up leftover trace sessions after a crash.
+9. Stress test: record a large `npm install` with hundreds of packages and report the lost events. If any are lost, tune the ETW buffer sizes and repeat.
 
 **Done when**
 - You record an install of our test package, whose approved script starts a child process that contacts one known server and exits immediately. The report names that server and shows the full chain.
 - A second recording no longer calls it new.
 - An automated test proves that a new server on an already seen network owner is still reported as new.
 - A normal `npm install` shows the npm registry.
+- The stress test's lost-event count is written down, along with the buffer sizes that gave it.
 - Browsing during a recording lands under "probably unrelated".
 - Automated tests prove three things: the terminal never opens if the event check fails, a process that starts during the snapshot is counted once, and one lost event puts "INCOMPLETE" at the top.
 
@@ -538,7 +546,7 @@ Mukhbir **cannot**:
 It's a visibility tool, not an antivirus.
 
 **Not confirmed yet**
-- Which rights our ETW events need. *Tested after M1.*
+- Whether a long, busy recording loses events. *Tested in M5.*
 - Whether firewall rules work alongside third-party firewalls. *Tested in M4.*
 - Whether plain-text group names work, since [two](https://learn.microsoft.com/en-us/windows/win32/api/netfw/nn-netfw-inetfwrule) [Microsoft pages](https://learn.microsoft.com/en-us/windows/win32/api/netfw/nf-netfw-inetfwrule-put_grouping) disagree. *Tested in M4.*
 - Whether SignPath accepts our bundled CC BY data. *Asked in M6.*
