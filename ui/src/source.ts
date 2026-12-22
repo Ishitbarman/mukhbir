@@ -1,0 +1,21 @@
+// Where the window gets its data. Demo mode swaps this one object, so every tab changes at once.
+import { invoke } from "@tauri-apps/api/core";
+import type { HistoryPage, LiveView, Settings } from "./types";
+
+export interface Source {
+  /** null until the first look has finished. */
+  live: () => Promise<LiveView | null>;
+  history: (text: string, hideHomeNetwork: boolean) => Promise<HistoryPage>;
+  deleteEverything: () => Promise<unknown>;
+  settings: () => Promise<Settings>;
+  saveSettings: (settings: Settings) => Promise<unknown>;
+}
+
+/** Asks the Rust side. */
+export const realSource: Source = {
+  live: () => invoke("live_view"),
+  history: (text, hideHomeNetwork) => invoke("search_history", { text, hideHomeNetwork }),
+  deleteEverything: () => invoke("delete_everything"),
+  settings: () => invoke("settings"),
+  saveSettings: (settings) => invoke("save_settings", { settings }),
+};

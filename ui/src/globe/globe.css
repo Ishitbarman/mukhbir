@@ -1,0 +1,23 @@
+.globe {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+.globe canvas,
+.labels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.label {
+  position: absolute;
+}
+
+.corner {
+  position: absolute;
+  bottom: 12px;
+  left: 20px;
+}

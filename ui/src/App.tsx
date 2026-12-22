@@ -1,18 +1,24 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ConnectionTable } from "./ConnectionTable";
 import { Details } from "./Details";
+import { GlobeView } from "./globe/GlobeView";
+import { overview } from "./globe/destinations";
 import { HistoryView } from "./HistoryView";
 import { UdpTable } from "./UdpTable";
 import { count, countries, grouped, matches } from "./rows";
-import type { ConnectionRow, LiveView } from "./types";
+import { realSource } from "./source";
+import type { ConnectionRow, LiveView, Settings } from "./types";
 import { useLiveView } from "./useLiveView";
 
-const TABS = { live: "Live", history: "History", udp: "UDP" } as const;
+const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP" } as const;
 type Tab = keyof typeof TABS;
 
 export function App() {
-  const live = useLiveView();
-  const [tab, setTab] = useState<Tab>("live");
+  const source = realSource;
+  const live = useLiveView(source);
+  const [settings, setSettings] = useState<Settings>({ home: null, flatMap: false, reduceMotion: null });
+  useEffect(() => void source.settings().then(setSettings, () => undefined), [source]);
+  const [tab, setTab] = useState<Tab>("globe");
   const [search, setSearch] = useState("");
   const [groupByApp, setGroupByApp] = useState(false);
   const [hideHomeNetwork, setHideHomeNetwork] = useState(false);
@@ -20,6 +26,8 @@ export function App() {
   const [selected, setSelected] = useState<ConnectionRow>();
 
   const view = live.status === "ready" ? live.view : undefined;
+  const connections = view?.connections;
+  const places = useMemo(() => overview(connections ?? []), [connections]);
   const rows = (view?.connections ?? []).filter(
     (row) =>
       matches(row, search) && !(hideHomeNetwork && row.homeNetwork) && (country === "" || row.country === country),
@@ -86,6 +94,7 @@ export function App() {
         <main>
           {tab === "history" && (
             <HistoryView
+              source={source}
               {...table}
               search={search}
               hideHomeNetwork={hideHomeNetwork}
@@ -97,6 +106,17 @@ export function App() {
             <p className="notice" role="alert">
               Couldn't read connections: {live.message}. Trying again every second.
             </p>
+          )}
+          {tab === "globe" && view && (
+            <GlobeView
+              overview={places}
+              settings={settings}
+              onSettings={(next) => {
+                setSettings(next);
+                void source.saveSettings(next);
+              }}
+              onOpen={() => setTab("live")}
+            />
           )}
           {tab === "udp" && view && <UdpTable rows={view.listeners} search={search} />}
           {tab === "live" && view && rows.length > 0 && <ConnectionTable {...table} rows={rows} kind="live" />}

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { ConnectionRow, HistoryPage, LiveView } from "./types";
+import type { ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -43,6 +43,8 @@ function view(connections: ConnectionRow[], changes: Partial<LiveView> = {}): Li
 const live = vi.fn<() => Promise<LiveView | null>>();
 const history = vi.fn<(text: string, hideHomeNetwork: boolean) => Promise<HistoryPage>>();
 const deleteEverything = vi.fn<() => Promise<null>>();
+const settings = vi.fn<() => Promise<Settings>>();
+const saveSettings = vi.fn<(settings: Settings) => Promise<null>>();
 
 /** Lets time pass, and lets React show whatever changed. */
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -58,9 +60,14 @@ const apps = () =>
     .slice(1)
     .map((line) => cells(line)[0]);
 
-async function open() {
+async function openGlobe() {
   render(<App />);
   await wait(0);
+}
+
+async function open() {
+  await openGlobe();
+  click("Live");
 }
 
 async function openHistory() {
@@ -74,6 +81,11 @@ beforeEach(() => {
   live.mockReset().mockResolvedValue(view([row()]));
   history.mockReset().mockResolvedValue({ rows: [], more: false });
   deleteEverything.mockReset().mockResolvedValue(null);
+  settings.mockReset().mockResolvedValue({ home: null, flatMap: false, reduceMotion: null });
+  saveSettings.mockReset().mockResolvedValue(null);
+  // The test browser has no canvas and never changes size.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation((command, args) => {
     if (command === "live_view") return live();
@@ -82,6 +94,8 @@ beforeEach(() => {
       return history(text, hideHomeNetwork);
     }
     if (command === "delete_everything") return deleteEverything();
+    if (command === "settings") return settings();
+    if (command === "save_settings") return saveSettings((args as { settings: Settings }).settings);
     throw new Error(`unknown command ${command}`);
   });
 });

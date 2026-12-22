@@ -65,7 +65,8 @@ impl Locations {
         let country = find::<CountryRecord>(&self.countries, ip).and_then(|found| found.country);
         let owner = find::<OwnerRecord>(&self.owners, ip);
         let mut location = Location::default();
-        if let Some(country) = country {
+        // ZZ, "Undefined", is how the file says that it doesn't know.
+        if let Some(country) = country.filter(|found| found.iso_code.as_deref() != Some("ZZ")) {
             location.country_code = country.iso_code;
             location.country = country.names.and_then(|names| names.en);
         }
@@ -141,11 +142,15 @@ mod tests {
     }
 
     fn fake_folder() -> tempfile::TempDir {
+        fake_folder_with("XE", "Exampleland")
+    }
+
+    fn fake_folder_with(code: &str, name: &str) -> tempfile::TempDir {
         let folder = tempfile::tempdir().unwrap();
-        let names = map(&[("de", text("Beispielland")), ("en", text("Exampleland"))]);
+        let names = map(&[("de", text("Beispielland")), ("en", text(name))]);
         let country = map(&[(
             "country",
-            map(&[("iso_code", text("XE")), ("names", names)]),
+            map(&[("iso_code", text(code)), ("names", names)]),
         )]);
         let owner = map(&[
             ("autonomous_system_number", vec![0xC2, 0xFD, 0xE8]),
@@ -183,6 +188,14 @@ mod tests {
         for ip in ["192.0.2.1", "2001:db8::1"] {
             assert_eq!(locations.find(ip.parse().unwrap()), Location::default());
         }
+    }
+
+    #[test]
+    fn an_undefined_country_is_unknown() {
+        let folder = fake_folder_with("ZZ", "Undefined");
+        let found = Locations::open(folder.path()).find("203.0.113.5".parse().unwrap());
+        assert_eq!((found.country_code, found.country), (None, None));
+        assert_eq!(found.owner.as_deref(), Some("Example Networks"));
     }
 
     #[test]

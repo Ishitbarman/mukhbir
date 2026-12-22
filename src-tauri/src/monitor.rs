@@ -8,8 +8,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mukhbir_core::{
-    ConnectionRow, History, HistoryPage, ListenerRow, Locations, connection_rows, listener_rows,
-    observe,
+    ConnectionRow, History, HistoryPage, ListenerRow, Locations, Settings, connection_rows,
+    listener_rows, observe,
 };
 use mukhbir_platform::Capture;
 use serde::Serialize;
@@ -101,6 +101,20 @@ impl Monitor {
         let history = history.as_ref().map_err(Clone::clone)?;
         history
             .search(text, hide_home_network)
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn settings(&self) -> Result<Settings, String> {
+        let history = lock(&self.history);
+        let history = history.as_ref().map_err(Clone::clone)?;
+        history.settings().map_err(|error| error.to_string())
+    }
+
+    pub fn save_settings(&self, settings: Settings) -> Result<(), String> {
+        let history = lock(&self.history);
+        let history = history.as_ref().map_err(Clone::clone)?;
+        history
+            .save_settings(settings)
             .map_err(|error| error.to_string())
     }
 
@@ -209,6 +223,7 @@ mod tests {
         assert!(view.history_problem.is_some());
         assert!(monitor.search("", false).is_err());
         assert!(monitor.delete_everything().is_err());
+        assert!(monitor.settings().is_err());
     }
 
     #[test]

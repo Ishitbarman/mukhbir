@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::identity::{app_key, script_key};
 use crate::view::described;
-use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, TcpConnection};
+use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, Settings, TcpConnection};
 
 /// Connections are deleted this many days after they end.
 pub const KEEP_DAYS: i64 = 90;
@@ -17,7 +17,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often "still open" is saved. Saving it every second would wear the disk for nothing.
 const SAVE_EVERY_MS: i64 = 30 * 1000;
 const PAGE_SIZE: usize = 200;
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const PROTOCOL: &str = "tcp";
 const SOURCE: &str = "poll";
 
@@ -253,12 +253,37 @@ impl History {
         Ok(page)
     }
 
-    /// Deletes everything, including the permanent "first seen" list. Connections that are
-    /// still open are recorded again, as new ones.
+    pub fn settings(&self) -> Result<Settings, HistoryError> {
+        let saved: Option<String> = self
+            .database
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'window'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        // Settings that can't be read are only choices, so starting again is fine.
+        let settings = saved.and_then(|text| serde_json::from_str::<Settings>(&text).ok());
+        Ok(settings.unwrap_or_default().checked())
+    }
+
+    pub fn save_settings(&self, settings: Settings) -> Result<(), HistoryError> {
+        let text = serde_json::to_string(&settings.checked()).expect("choices convert to JSON");
+        self.database.execute(
+            "INSERT INTO settings (key, value) VALUES ('window', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [text],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes everything, including settings and the permanent "first seen" list. Connections
+    /// that are still open are recorded again, as new ones.
     pub fn delete_everything(&mut self) -> Result<(), HistoryError> {
         let transaction = self.database.transaction()?;
         transaction.execute_batch(
-            "DELETE FROM connections; DELETE FROM scripts; DELETE FROM apps; DELETE FROM first_seen;",
+            "DELETE FROM connections; DELETE FROM scripts; DELETE FROM apps; DELETE FROM first_seen;
+             DELETE FROM settings;",
         )?;
         transaction.commit()?;
         self.open.clear();
@@ -286,6 +311,9 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
     }
     if version < 2 {
         transaction.execute_batch(include_str!("history_2.sql"))?;
+    }
+    if version < 3 {
+        transaction.execute_batch(include_str!("history_3.sql"))?;
     }
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;

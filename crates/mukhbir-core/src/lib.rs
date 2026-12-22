@@ -8,6 +8,7 @@ mod label;
 mod location;
 mod process;
 mod script;
+mod settings;
 mod view;
 
 pub use connection::{TcpConnection, TcpState, UdpListener};
@@ -16,4 +17,5 @@ pub use label::{safe_label, safe_path};
 pub use location::{Location, Locations};
 pub use process::{ProcessInfo, Script, Snapshot};
 pub use script::{ScriptHost, script_argument};
+pub use settings::Settings;
 pub use view::{ConnectionRow, ListenerRow, Observed, connection_rows, listener_rows, observe};

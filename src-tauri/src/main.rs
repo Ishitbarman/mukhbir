@@ -19,7 +19,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::live_view,
             commands::search_history,
-            commands::delete_everything
+            commands::delete_everything,
+            commands::settings,
+            commands::save_settings
         ])
         .setup(|app| {
             // The "local" folder, because the roaming one can be copied to other computers.
