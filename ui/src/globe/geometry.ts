@@ -95,14 +95,30 @@ export function arc(from: Place, to: Place, steps: number): Vector[] {
   const [a, b] = [toVector(from), toVector(to)];
   const angle = Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
   if (angle < 1e-6) return [];
+  const side = sideways(a, b);
   // Long lines rise higher, so that they clear the globe.
   const rise = 0.04 + 0.14 * angle;
   return Array.from({ length: steps + 1 }, (_, index) => {
     const t = index / steps;
-    // Exactly opposite places have no single shortest way, and sin(angle) would be 0.
-    const divisor = Math.max(1e-6, Math.sin(angle));
-    const [wa, wb] = [Math.sin((1 - t) * angle) / divisor, Math.sin(t * angle) / divisor];
     const height = 1 + rise * Math.sin(Math.PI * t);
-    return [0, 1, 2].map((axis) => (a[axis] * wa + b[axis] * wb) * height) as unknown as Vector;
+    return mix(a, Math.cos(t * angle) * height, side, Math.sin(t * angle) * height);
   });
 }
+
+/** The direction in which to leave `a` to reach `b`. */
+function sideways(a: Vector, b: Vector): Vector {
+  // Exactly opposite places have no single shortest way, so any direction is right.
+  const spare: Vector = Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  for (const target of [b, spare]) {
+    const side = mix(target, 1, a, -dot(a, target));
+    const length = Math.hypot(...side);
+    if (length > 1e-6) return mix(side, 1 / length, side, 0);
+  }
+  return spare;
+}
+
+const mix = (a: Vector, howMuchA: number, b: Vector, howMuchB: number): Vector => [
+  a[0] * howMuchA + b[0] * howMuchB,
+  a[1] * howMuchA + b[1] * howMuchB,
+  a[2] * howMuchA + b[2] * howMuchB,
+];

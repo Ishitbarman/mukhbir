@@ -89,6 +89,14 @@ test("reduced motion moves nothing, even when home changes", () => {
   expect(during(5000)).toEqual([0, 0]);
 });
 
+test("turning on reduced motion stops a turn that is under way", () => {
+  show([japan]);
+  show([japan], { home: placeOf("NZ") });
+  during(200);
+  show([japan], { calm: true, home: placeOf("NZ") });
+  expect(during(5000)).toEqual([0, 0]);
+});
+
 test("stops for good when it's thrown away", () => {
   show([japan]);
   painter.dispose();

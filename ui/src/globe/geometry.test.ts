@@ -27,7 +27,12 @@ test("a line starts and ends on the ground, and rises in between", () => {
 
 test("a line to the same place, or to the opposite side, is never broken", () => {
   expect(arc([10, 20], [10, 20], 10)).toEqual([]);
-  for (const vector of arc([0, 0], [180, 0], 10)) expect(vector.every(Number.isFinite)).toBe(true);
+  for (const [from, to] of [[[0, 0], [180, 0]], [[0, 90], [0, -90]], [[30, 40], [-150, -40]]] as [Place, Place][]) {
+    const path = arc(from, to, 10);
+    toVector(from).forEach((value, axis) => expect(path[0][axis]).toBeCloseTo(value));
+    toVector(to).forEach((value, axis) => expect(path[10][axis]).toBeCloseTo(value));
+    for (const vector of path) expect(Math.hypot(...vector)).toBeGreaterThan(0.999);
+  }
 });
 
 test("the flat map keeps everything inside the window", () => {

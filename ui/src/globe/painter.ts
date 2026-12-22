@@ -93,6 +93,10 @@ export class Painter {
         closedAt: rows.length > 0 ? undefined : (old?.closedAt ?? now),
       });
     }
+    if (this.turning && scene.calm) {
+      this.sleep();
+      this.turnTo(this.turning.to);
+    }
     if (home && homeChanged) this.turnTo(bestView(home, destinations.map(({ place }) => place)));
     // The list comes every second, but mostly nothing in it has changed.
     const looks = JSON.stringify([home, scene.flat, destinations.map(({ code, rows }) => [code, rows.length])]);
@@ -151,6 +155,7 @@ export class Painter {
   }
 
   private turnTo(to: Place) {
+    this.turning = undefined;
     if (this.scene.calm || this.drawn === "") this.middle = to;
     else this.turning = { from: this.middle, to, start: performance.now() };
     this.drawn = " "; // Draw again, even when nothing else has changed.

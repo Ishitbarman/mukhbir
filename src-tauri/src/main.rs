@@ -8,9 +8,10 @@ mod monitor;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mukhbir_core::Locations;
-use tauri::{App, Manager};
+use tauri::{App, Manager, Webview, Window, WindowEvent};
 
 use monitor::Monitor;
 
@@ -34,8 +35,29 @@ fn main() {
                 .spawn(move || monitor.run(mukhbir_platform::system_capture(), &locations))?;
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // Minimising and restoring arrive as size changes.
+            if matches!(event, WindowEvent::Resized(_)) {
+                pause_when_minimised(window);
+            }
+        })
         .run(tauri::generate_context!())
         .expect("Mukhbir could not start");
+}
+
+/// The page doesn't notice by itself that the window is minimised, and would go on drawing.
+/// Hiding it inside the window makes it stop.
+fn pause_when_minimised(window: &Window) {
+    static PAUSED: AtomicBool = AtomicBool::new(false);
+    let minimised = window.is_minimized().unwrap_or(false);
+    if PAUSED.swap(minimised, Ordering::Relaxed) == minimised {
+        return;
+    }
+    if let Some(page) = window.get_webview_window(window.label()) {
+        let page: &Webview = page.as_ref();
+        // If this fails, the page only uses more power than it needs to.
+        let _ = if minimised { page.hide() } else { page.show() };
+    }
 }
 
 /// While developing, the files are in the project folder. `npm run data` puts them there.

@@ -142,6 +142,16 @@ test("shows the connections of one line in the list", async () => {
   expect(apps()).toHaveLength(1);
 });
 
+test("shows exactly the unknown locations in the list", async () => {
+  const noCountry = { countryCode: null, country: null };
+  const rows = [row({ id: "1", ...noCountry }), row({ id: "2", ...noCountry }), germany("3", { title: "unknown.exe" })];
+  live.mockResolvedValue(view(rows));
+  await openGlobe();
+  click("2 unknown location");
+  click("Show in the list");
+  expect(apps()).toEqual(["demo.exe", "demo.exe"]);
+});
+
 test("asks for a home, and remembers it", async () => {
   await openGlobe();
   expect(screen.getByText(/Choose your home country/)).toBeTruthy();
@@ -151,6 +161,15 @@ test("asks for a home, and remembers it", async () => {
   expect(saveSettings).toHaveBeenLastCalledWith({ home: "NZ", flatMap: false, reduceMotion: null });
   fireEvent.click(screen.getByLabelText("Flat map"));
   expect(saveSettings).toHaveBeenLastCalledWith({ home: "NZ", flatMap: true, reduceMotion: null });
+});
+
+test("nothing can be chosen, or overwritten, before the saved choices are here", async () => {
+  settings.mockReturnValue(new Promise(() => undefined));
+  await openGlobe();
+  for (const name of ["Flat map", "Reduce motion"]) {
+    expect(screen.getByLabelText<HTMLInputElement>(name).disabled).toBe(true);
+  }
+  expect(home().disabled).toBe(true);
 });
 
 test("the globe works even when choices can't be saved", async () => {

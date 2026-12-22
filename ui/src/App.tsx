@@ -9,7 +9,7 @@ import type { Overview } from "./globe/destinations";
 import { COUNTRIES, countryName } from "./globe/places";
 import { HistoryView } from "./HistoryView";
 import { UdpTable } from "./UdpTable";
-import { count, countries, grouped, matches } from "./rows";
+import { count, countries, grouped, matches, placeLabel } from "./rows";
 import { realSource } from "./source";
 import type { Source } from "./source";
 import type { ConnectionRow, LiveView, Settings } from "./types";
@@ -58,7 +58,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
   const places = useMemo(() => overview(connections ?? [], justClosed), [connections, justClosed]);
   const rows = (view?.connections ?? []).filter(
     (row) =>
-      matches(row, search) && !(hideHomeNetwork && row.homeNetwork) && (country === "" || row.country === country),
+      matches(row, search) && !(hideHomeNetwork && row.homeNetwork) && (country === "" || placeLabel(row) === country),
   );
   // While a live connection is open, its details keep up with it, and stay once it closes.
   const showsLive = tab === "live" || tab === "globe";
@@ -77,9 +77,8 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
     setSelected(members.length === 1 ? members[0] : undefined);
   };
   const showInList = (key: string) => {
-    const name = places.destinations.find(({ code }) => code === key)?.name;
-    setSearch(name ? "" : key === UNKNOWN ? "Unknown" : "Your network");
-    setCountry(name ?? "");
+    setSearch("");
+    setCountry(placeLabel(groupRows(places, key)[0]));
     setHideHomeNetwork(false);
     goTo("live");
   };
@@ -125,8 +124,18 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
                 ))}
               </select>
             </label>
-            <Checkbox label="Flat map" checked={settings?.flatMap ?? false} onChange={(flatMap) => change({ flatMap })} />
-            <Checkbox label="Reduce motion" checked={calm} onChange={(reduceMotion) => change({ reduceMotion })} />
+            <Checkbox
+              label="Flat map"
+              checked={settings?.flatMap ?? false}
+              disabled={!settings}
+              onChange={(flatMap) => change({ flatMap })}
+            />
+            <Checkbox
+              label="Reduce motion"
+              checked={calm}
+              disabled={!settings}
+              onChange={(reduceMotion) => change({ reduceMotion })}
+            />
           </>
         ) : (
           <input
@@ -284,13 +293,20 @@ function newest(old: ConnectionRow, current: ConnectionRow): ConnectionRow {
 interface CheckboxProps {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }
 
-function Checkbox({ label, checked, onChange }: CheckboxProps) {
+function Checkbox({ label, checked, disabled, onChange }: CheckboxProps) {
   return (
     <label>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /> {label}
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />{" "}
+      {label}
     </label>
   );
 }
