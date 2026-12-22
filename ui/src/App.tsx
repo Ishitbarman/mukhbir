@@ -3,7 +3,7 @@ import { ConnectionTable } from "./ConnectionTable";
 import { Details } from "./Details";
 import { HistoryView } from "./HistoryView";
 import { UdpTable } from "./UdpTable";
-import { count, grouped, matches } from "./rows";
+import { count, countries, grouped, matches } from "./rows";
 import type { ConnectionRow, LiveView } from "./types";
 import { useLiveView } from "./useLiveView";
 
@@ -16,11 +16,13 @@ export function App() {
   const [search, setSearch] = useState("");
   const [groupByApp, setGroupByApp] = useState(false);
   const [hideHomeNetwork, setHideHomeNetwork] = useState(false);
+  const [country, setCountry] = useState(""); // Empty means all countries.
   const [selected, setSelected] = useState<ConnectionRow>();
 
   const view = live.status === "ready" ? live.view : undefined;
   const rows = (view?.connections ?? []).filter(
-    (row) => matches(row, search) && !(hideHomeNetwork && row.homeNetwork),
+    (row) =>
+      matches(row, search) && !(hideHomeNetwork && row.homeNetwork) && (country === "" || row.country === country),
   );
   // While a live connection is open, its details keep up with it, and stay once it closes.
   const current = tab === "live" ? view?.connections.find((row) => row.id === selected?.id) : undefined;
@@ -62,6 +64,14 @@ export function App() {
             <Checkbox label="Group by app" checked={groupByApp} onChange={setGroupByApp} />
             <Checkbox label="Hide my own network" checked={hideHomeNetwork} onChange={setHideHomeNetwork} />
           </>
+        )}
+        {tab === "live" && (
+          <select aria-label="Country" value={country} onChange={(event) => setCountry(event.target.value)}>
+            <option value="">All countries</option>
+            {countries(view?.connections ?? [], country).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
         )}
       </div>
       {view?.historyProblem && (
