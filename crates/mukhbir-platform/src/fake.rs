@@ -30,10 +30,6 @@ impl Capture for FakeCapture {
 pub struct FakeSignatures(pub HashMap<String, Signature>);
 
 impl Signatures for FakeSignatures {
-    fn stamp(&self, path: &str) -> Option<String> {
-        self.0.get(path).map(|signature| format!("{signature:?}"))
-    }
-
     fn read(&self, path: &str) -> Signature {
         self.0.get(path).cloned().unwrap_or(Signature::NotChecked)
     }

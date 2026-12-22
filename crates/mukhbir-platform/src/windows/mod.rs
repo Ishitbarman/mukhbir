@@ -20,10 +20,6 @@ use crate::{Capture, CaptureError, Signatures};
 pub struct WindowsSignatures;
 
 impl Signatures for WindowsSignatures {
-    fn stamp(&self, path: &str) -> Option<String> {
-        signature::stamp(path)
-    }
-
     fn read(&self, path: &str) -> Signature {
         signature::read(path)
     }
@@ -85,8 +81,10 @@ impl WindowsCapture {
     ) -> Option<ProcessInfo> {
         let Some(details) = details::read(pid) else {
             let is_host = mukhbir_core::ScriptHost::from_name(name).is_some();
+            let path = details::path_without_access(pid);
             return Some(ProcessInfo {
                 name: name.to_string(),
+                path,
                 services,
                 script: if is_host {
                     Script::NeedsAdmin

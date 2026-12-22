@@ -9,8 +9,6 @@ CREATE TABLE signatures (
     app_key        TEXT PRIMARY KEY,
     state          TEXT NOT NULL CHECK (state IN ('signed', 'unsigned', 'invalid', 'notChecked')),
     last_publisher TEXT, -- Kept when the signature disappears.
-    path           TEXT NOT NULL,
-    stamp          TEXT, -- Changes when the file does. NULL when it couldn't be read.
     last_failed    INTEGER NOT NULL,
     checked        INTEGER NOT NULL
 ) STRICT;

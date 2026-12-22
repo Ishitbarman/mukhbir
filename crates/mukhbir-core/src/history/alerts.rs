@@ -284,11 +284,13 @@ impl History {
             let Some(process) = &item.process else {
                 continue;
             };
-            let (Some(path), Some(started)) = (&process.path, process.started) else {
+            let Some(path) = &process.path else {
                 continue;
             };
-            let id = (item.connection.pid, started);
-            if running.insert(id) && !self.checked.contains(&id) {
+            let id = (item.connection.pid, process.started.unwrap_or(0));
+            let is_new = running.insert(id) && !self.checked.contains(&id);
+            // Ten copies that start together need only one check.
+            if is_new && !requests.iter().any(|request| request.path == *path) {
                 requests.push(self.request(app_key(process), path.clone()));
             }
         }
@@ -304,32 +306,11 @@ impl History {
         }
     }
 
-    /// False when this exact file was already checked.
-    pub fn needs_check(
-        &self,
-        request: &SignatureRequest,
-        stamp: Option<&str>,
-    ) -> Result<bool, HistoryError> {
-        if request.round != self.round {
-            return Ok(false);
-        }
-        let is_same: bool = self
-            .database
-            .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM signatures WHERE app_key = ?1 AND path = ?2 AND stamp = ?3)",
-            )?
-            .query_row(params![request.app_key, request.path, stamp], |row| {
-                row.get(0)
-            })?;
-        Ok(!is_same)
-    }
-
     /// Saves who signed an app, and adds an alert when that has changed.
     pub fn save_signature(
         &mut self,
         request: &SignatureRequest,
         signature: &Signature,
-        stamp: Option<&str>,
         now: i64,
     ) -> Result<(), HistoryError> {
         if request.round != self.round {
@@ -353,20 +334,16 @@ impl History {
             }
             _ => {
                 transaction.execute(
-                    "INSERT INTO signatures (app_key, state, last_publisher, path, stamp, last_failed, checked)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                    "INSERT INTO signatures (app_key, state, last_publisher, last_failed, checked)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
                      ON CONFLICT (app_key) DO UPDATE SET
                         state = excluded.state,
                         last_publisher = coalesce(excluded.last_publisher, last_publisher),
-                        path = excluded.path, stamp = excluded.stamp,
                         last_failed = excluded.last_failed, checked = excluded.checked",
                     params![
                         key,
                         signature.state(),
                         signature.publisher(),
-                        request.path,
-                        // Without a stamp, it's tried again the next time the program starts.
-                        stamp.filter(|_| *signature != Signature::NotChecked),
                         *signature == Signature::NotChecked,
                         now
                     ],

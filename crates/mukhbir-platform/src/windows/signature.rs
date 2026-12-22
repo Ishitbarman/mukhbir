@@ -12,17 +12,12 @@ use std::ptr::from_mut;
 
 use mukhbir_core::Signature;
 use windows::Win32::Foundation::{
-    CERT_E_CHAINING, CERT_E_REVOKED, CERT_E_UNTRUSTEDCA, CERT_E_WRONG_USAGE, TRUST_E_BAD_DIGEST,
-    TRUST_E_CERT_SIGNATURE, TRUST_E_EXPLICIT_DISTRUST, TRUST_E_SUBJECT_NOT_TRUSTED,
-};
-use windows::Win32::Foundation::{
-    CERT_E_EXPIRED, CERT_E_UNTRUSTEDROOT, HANDLE, HWND, TRUST_E_NOSIGNATURE,
-    TRUST_E_PROVIDER_UNKNOWN, TRUST_E_SUBJECT_FORM_UNKNOWN,
+    CRYPT_E_FILE_ERROR, ERROR_NOT_FOUND, GetLastError, HANDLE, HWND, S_OK, TRUST_E_NOSIGNATURE,
+    TRUST_E_PROVIDER_UNKNOWN, TRUST_E_SUBJECT_FORM_UNKNOWN, TRUST_E_SYSTEM_ERROR,
 };
 use windows::Win32::Security::Cryptography::Catalog::{
     CATALOG_INFO, CryptCATAdminAcquireContext2, CryptCATAdminCalcHashFromFileHandle2,
-    CryptCATAdminEnumCatalogFromHash, CryptCATAdminReleaseCatalogContext,
-    CryptCATAdminReleaseContext, CryptCATCatalogInfoFromContext,
+    CryptCATAdminEnumCatalogFromHash, CryptCATAdminReleaseContext, CryptCATCatalogInfoFromContext,
 };
 use windows::Win32::Security::Cryptography::{
     CERT_CONTEXT, CERT_NAME_ATTR_TYPE, CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW,
@@ -35,39 +30,36 @@ use windows::Win32::Security::WinTrust::{
     WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
     WinVerifyTrust,
 };
-use windows::Win32::Storage::FileSystem::{
-    FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx,
-};
 use windows::core::{HRESULT, PCWSTR, w};
 
-/// Changes whenever the file does. It includes the "change time", which programs can't set as
-/// easily as the ordinary file dates. `None` when the file can't be opened.
-pub fn stamp(path: &str) -> Option<String> {
-    let file = File::open(path).ok()?;
-    let size = file.metadata().ok()?.len();
-    let mut info = FILE_BASIC_INFO::default();
-    // SAFETY: the file is open, and `info` is writable and has the size we pass.
-    unsafe {
-        GetFileInformationByHandleEx(
-            HANDLE(file.as_raw_handle()),
-            FileBasicInfo,
-            from_mut(&mut info).cast(),
-            size_of::<FILE_BASIC_INFO>() as u32,
-        )
-    }
-    .ok()?;
-    Some(format!("{size}|{}|{}", info.LastWriteTime, info.ChangeTime))
-}
-
+/// Checks the whole file each time. Its size and dates prove nothing, because any program can
+/// set them back after changing it.
 pub fn read(path: &str) -> Signature {
-    let Ok(file) = File::open(path) else {
+    let Some(path) = exact(path) else {
         return Signature::NotChecked;
     };
-    let path = wide(Path::new(path));
+    let Ok(file) = File::open(&path) else {
+        return Signature::NotChecked;
+    };
+    let path = wide(Path::new(&path));
     match in_file(&path, &file) {
         Err(code) if has_no_signature(code) => in_catalog(&path, &file),
         result => to_signature(result),
     }
+}
+
+/// Normally, Windows ignores a dot or space at the end of a name. A program called `demo.exe.`
+/// could then borrow the signature of the `demo.exe` beside it. This prefix turns that off.
+fn exact(path: &str) -> Option<String> {
+    // The name has a part that can't be written as text, so we don't know which file it is.
+    if path.contains('\u{FFFD}') {
+        return None;
+    }
+    Some(match path.strip_prefix(r"\\") {
+        Some(rest) if rest.starts_with(r"?\") => path.to_string(),
+        Some(share) => format!(r"\\?\UNC\{share}"),
+        None => format!(r"\\?\{path}"),
+    })
 }
 
 type Verified = Result<Option<String>, HRESULT>;
@@ -78,8 +70,8 @@ fn to_signature(result: Verified) -> Signature {
         // Signed by nobody in particular is no better than not trusted.
         Ok(None) => Signature::Invalid,
         Err(code) if has_no_signature(code) => Signature::Unsigned,
-        Err(code) if is_bad(code) => Signature::Invalid,
-        Err(_) => Signature::NotChecked,
+        Err(code) if is_system_error(code) => Signature::NotChecked,
+        Err(_) => Signature::Invalid,
     }
 }
 
@@ -92,22 +84,14 @@ fn has_no_signature(code: HRESULT) -> bool {
     .contains(&code)
 }
 
-/// An unknown issuer counts as bad, not as "couldn't check". Otherwise, swapping an app for one
-/// with a homemade signature would go unnoticed.
-fn is_bad(code: HRESULT) -> bool {
-    [
-        TRUST_E_BAD_DIGEST,
-        TRUST_E_CERT_SIGNATURE,
-        TRUST_E_EXPLICIT_DISTRUST,
-        TRUST_E_SUBJECT_NOT_TRUSTED,
-        CERT_E_CHAINING,
-        CERT_E_EXPIRED,
-        CERT_E_REVOKED,
-        CERT_E_UNTRUSTEDCA,
-        CERT_E_UNTRUSTEDROOT,
-        CERT_E_WRONG_USAGE,
-    ]
-    .contains(&code)
+/// The computer had a problem, so this says nothing about the file.
+///
+/// Every other error means that Windows rejects the signature, also when nobody knows who issued
+/// it. Otherwise, swapping an app for one with a homemade or broken signature would go unnoticed.
+fn is_system_error(code: HRESULT) -> bool {
+    const FACILITY_WIN32: i32 = 7;
+    let facility = (code.0 >> 16) & 0x1FFF;
+    facility == FACILITY_WIN32 || [TRUST_E_SYSTEM_ERROR, CRYPT_E_FILE_ERROR].contains(&code)
 }
 
 fn in_file(path: &[u16], file: &File) -> Verified {
@@ -131,15 +115,33 @@ fn in_catalog(path: &[u16], file: &File) -> Signature {
     let Some(mut hash) = catalogs.hash(file) else {
         return Signature::NotChecked;
     };
-    let Some(catalog) = catalogs.find(&hash) else {
-        return Signature::Unsigned;
+    let Some(lists) = catalogs.find(&hash) else {
+        return Signature::NotChecked;
     };
+    // Several catalogs can list the same file, and one good one is enough.
+    let mut answer = Signature::Unsigned;
+    for list in lists {
+        answer = in_list(&catalogs, &list, &mut hash, path, file);
+        if matches!(answer, Signature::Signed { .. }) {
+            break;
+        }
+    }
+    answer
+}
+
+fn in_list(
+    catalogs: &Catalogs,
+    list: &[u16; 260],
+    hash: &mut [u8],
+    path: &[u16],
+    file: &File,
+) -> Signature {
     // The catalog lists files by their hash, written in capital letters.
     let tag: String = hash.iter().map(|byte| format!("{byte:02X}")).collect();
     let tag = wide(Path::new(&tag));
     let mut info = WINTRUST_CATALOG_INFO {
         cbStruct: size_of::<WINTRUST_CATALOG_INFO>() as u32,
-        pcwszCatalogFilePath: PCWSTR(catalog.as_ptr()),
+        pcwszCatalogFilePath: PCWSTR(list.as_ptr()),
         pcwszMemberTag: PCWSTR(tag.as_ptr()),
         pcwszMemberFilePath: PCWSTR(path.as_ptr()),
         hMemberFile: HANDLE(file.as_raw_handle()),
@@ -179,7 +181,7 @@ fn verify(data: WINTRUST_DATA) -> Verified {
         HRESULT(unsafe { WinVerifyTrust(nobody, &mut action, from_mut(data).cast()) })
     };
     let answer = ask(&mut data);
-    let result = if answer.is_ok() {
+    let result = if answer == S_OK {
         Ok(publisher(data.hWVTStateData))
     } else {
         Err(answer)
@@ -257,24 +259,29 @@ impl Catalogs {
         Some(hash)
     }
 
-    /// The file name of the first catalog that lists this hash.
-    fn find(&self, hash: &[u8]) -> Option<[u16; 260]> {
-        // SAFETY: the handle is open.
-        let found = unsafe { CryptCATAdminEnumCatalogFromHash(self.0, hash, None, None) };
-        if found == 0 {
-            return None;
+    /// The file names of all catalogs that list this hash. `None` when Windows can't say.
+    fn find(&self, hash: &[u8]) -> Option<Vec<[u16; 260]>> {
+        let mut lists = Vec::new();
+        let mut found = 0;
+        loop {
+            // SAFETY: the handle is open. `found` is 0 or the entry before, which this releases.
+            let (next, error) = unsafe {
+                let next = CryptCATAdminEnumCatalogFromHash(self.0, hash, None, Some(&mut found));
+                (next, GetLastError())
+            };
+            if next == 0 {
+                return (error == ERROR_NOT_FOUND || !lists.is_empty()).then_some(lists);
+            }
+            found = next;
+            let mut info = CATALOG_INFO {
+                cbStruct: size_of::<CATALOG_INFO>() as u32,
+                wszCatalogFile: [0; 260],
+            };
+            // SAFETY: `found` is valid until the next search, and `info` is writable.
+            if unsafe { CryptCATCatalogInfoFromContext(found, &mut info, 0) }.is_ok() {
+                lists.push(info.wszCatalogFile);
+            }
         }
-        let mut info = CATALOG_INFO {
-            cbStruct: size_of::<CATALOG_INFO>() as u32,
-            wszCatalogFile: [0; 260],
-        };
-        // SAFETY: `found` is valid until it's released, right after its only use.
-        let result = unsafe {
-            let result = CryptCATCatalogInfoFromContext(found, &mut info, 0);
-            let _ = CryptCATAdminReleaseCatalogContext(self.0, found, 0);
-            result
-        };
-        result.ok().map(|()| info.wszCatalogFile)
     }
 }
 
@@ -348,24 +355,75 @@ mod tests {
     #[test]
     fn a_missing_file_says_nothing() {
         assert_eq!(read(r"C:\Demo\missing.exe"), Signature::NotChecked);
-        assert_eq!(stamp(r"C:\Demo\missing.exe"), None);
+    }
+
+    /// Such a name is only possible with the prefix, and Windows Explorer can't show it properly.
+    #[test]
+    fn a_dot_or_space_at_the_end_does_not_borrow_a_signature() {
+        let folder = tempfile::tempdir().unwrap();
+        let good = folder.path().join("demo.exe");
+        std::fs::copy(WHOAMI, &good).unwrap();
+        let own = std::env::current_exe().unwrap();
+        for end in [".", " "] {
+            let bad = format!("{}{end}", good.display());
+            let prefixed = format!(r"\\?\{bad}");
+            std::fs::copy(&own, &prefixed).unwrap();
+            let answer = read(&bad);
+            std::fs::remove_file(&prefixed).unwrap();
+            assert_eq!(answer, Signature::Unsigned);
+        }
+        assert_eq!(read(good.to_str().unwrap()), microsoft());
     }
 
     #[test]
-    fn a_replaced_file_gets_another_stamp_even_with_the_old_date() {
-        let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("demo.exe");
-        let path = file.to_str().unwrap();
-        std::fs::write(&file, "one").unwrap();
-        let date = file.metadata().unwrap().modified().unwrap();
-        let first = stamp(path).unwrap();
-        assert_eq!(stamp(path).unwrap(), first);
+    fn a_name_that_is_not_text_is_not_checked() {
+        assert_eq!(exact("C:\\Demo\\\u{FFFD}.exe"), None);
+    }
 
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        std::fs::write(&file, "two").unwrap();
-        let opened = File::options().write(true).open(&file).unwrap();
-        opened.set_modified(date).unwrap();
-        drop(opened);
-        assert_ne!(stamp(path).unwrap(), first);
+    #[test]
+    fn keeps_network_folders_and_prefixed_paths() {
+        let is = |path: &str, wanted: &str| assert_eq!(exact(path).as_deref(), Some(wanted));
+        is(r"C:\Demo\demo.exe", r"\\?\C:\Demo\demo.exe");
+        is(r"\\server\demo.exe", r"\\?\UNC\server\demo.exe");
+        is(r"\\?\C:\Demo\demo.exe", r"\\?\C:\Demo\demo.exe");
+    }
+
+    #[test]
+    fn a_rejected_signature_is_bad_but_a_computer_problem_is_not() {
+        use windows::Win32::Foundation::{
+            CERT_E_CHAINING, CERT_E_EXPIRED, CERT_E_MALFORMED, CERT_E_PURPOSE, CERT_E_REVOKED,
+            CERT_E_UNTRUSTEDCA, CERT_E_UNTRUSTEDROOT, CERT_E_UNTRUSTEDTESTROOT, CERT_E_WRONG_USAGE,
+            ERROR_SHARING_VIOLATION, TRUST_E_BAD_DIGEST, TRUST_E_CERT_SIGNATURE,
+            TRUST_E_COUNTER_SIGNER, TRUST_E_EXPLICIT_DISTRUST, TRUST_E_MALFORMED_SIGNATURE,
+            TRUST_E_NO_SIGNER_CERT, TRUST_E_SUBJECT_NOT_TRUSTED, TRUST_E_TIME_STAMP,
+        };
+        for code in [
+            CERT_E_CHAINING,
+            CERT_E_EXPIRED,
+            CERT_E_MALFORMED,
+            CERT_E_PURPOSE,
+            CERT_E_REVOKED,
+            CERT_E_UNTRUSTEDCA,
+            CERT_E_UNTRUSTEDROOT,
+            CERT_E_UNTRUSTEDTESTROOT,
+            CERT_E_WRONG_USAGE,
+            TRUST_E_BAD_DIGEST,
+            TRUST_E_CERT_SIGNATURE,
+            TRUST_E_COUNTER_SIGNER,
+            TRUST_E_EXPLICIT_DISTRUST,
+            TRUST_E_MALFORMED_SIGNATURE,
+            TRUST_E_NO_SIGNER_CERT,
+            TRUST_E_SUBJECT_NOT_TRUSTED,
+            TRUST_E_TIME_STAMP,
+        ] {
+            assert_eq!(to_signature(Err(code)), Signature::Invalid, "{code:?}");
+        }
+        for code in [
+            ERROR_SHARING_VIOLATION.to_hresult(),
+            TRUST_E_SYSTEM_ERROR,
+            CRYPT_E_FILE_ERROR,
+        ] {
+            assert_eq!(to_signature(Err(code)), Signature::NotChecked, "{code:?}");
+        }
     }
 }

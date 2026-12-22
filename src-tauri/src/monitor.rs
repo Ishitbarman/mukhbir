@@ -93,15 +93,8 @@ impl Monitor {
         request: &SignatureRequest,
         signatures: &dyn Signatures,
     ) -> Result<(), String> {
-        let stamp = signatures.stamp(&request.path);
-        let stamp = stamp.as_deref();
-        if self.with_history(|history| history.needs_check(request, stamp))? {
-            let signature = signatures.read(&request.path);
-            self.with_history(|history| {
-                history.save_signature(request, &signature, stamp, now_ms())
-            })?;
-        }
-        Ok(())
+        let signature = signatures.read(&request.path);
+        self.with_history(|history| history.save_signature(request, &signature, now_ms()))
     }
 
     /// Returns the notifications to show.

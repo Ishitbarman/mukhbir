@@ -114,7 +114,7 @@ impl Fixture {
             item.process.clone().unwrap().path.unwrap(),
         );
         self.history
-            .save_signature(&request, &signature, Some("stamp"), self.now)
+            .save_signature(&request, &signature, self.now)
             .unwrap();
     }
 }
@@ -325,22 +325,31 @@ fn asks_for_each_signature_once_per_process_and_for_all_known_apps_at_the_start(
 }
 
 #[test]
-fn an_unchanged_file_is_not_read_again() {
-    let demo = app(1, r"C:\Demo\demo.exe");
-    let mut fixture = Fixture::new(std::slice::from_ref(&demo));
-    let request = fixture
-        .history
-        .signatures_to_check(&[demo])
-        .unwrap()
-        .remove(0);
-    let history = &mut fixture.history;
-    assert!(history.needs_check(&request, Some("1")).unwrap());
-    history
-        .save_signature(&request, &signed("Demo Ltd"), Some("1"), NOW)
-        .unwrap();
-    assert!(!history.needs_check(&request, Some("1")).unwrap());
-    assert!(history.needs_check(&request, Some("2")).unwrap());
-    assert!(history.needs_check(&request, None).unwrap());
+fn copies_that_start_together_are_checked_once() {
+    let mut fixture = Fixture::new(&[]);
+    let copies = [1, 2, 3].map(|pid| app(pid, r"C:\Demo\demo.exe"));
+    assert_eq!(
+        fixture.history.signatures_to_check(&copies).unwrap().len(),
+        1
+    );
+    assert_eq!(
+        fixture.history.signatures_to_check(&copies).unwrap().len(),
+        0
+    );
+}
+
+#[test]
+fn a_program_that_hides_its_start_time_is_checked_too() {
+    let mut hidden = app(1, r"C:\Demo\hidden.exe");
+    hidden.process.as_mut().unwrap().started = None;
+    let mut fixture = Fixture::new(&[]);
+    let hidden = std::slice::from_ref(&hidden);
+    fixture.look(hidden);
+    assert_eq!(fixture.titles().len(), 1);
+    assert_eq!(
+        fixture.history.signatures_to_check(hidden).unwrap().len(),
+        1
+    );
 }
 
 #[test]
@@ -358,10 +367,9 @@ fn deleting_everything_starts_a_new_baseline() {
     assert_eq!(fixture.titles(), [""; 0]);
 
     // An answer that was already on its way must not come back.
-    assert!(!fixture.history.needs_check(&late, None).unwrap());
     fixture
         .history
-        .save_signature(&late, &signed("Demo Ltd"), None, NOW)
+        .save_signature(&late, &signed("Demo Ltd"), NOW)
         .unwrap();
     assert_eq!(fixture.history.alerts().unwrap().known, []);
 
@@ -458,9 +466,13 @@ fn a_file_that_was_busy_is_checked_again() {
     let request = fixture.history.signatures_to_check(demo).unwrap().remove(0);
     fixture
         .history
-        .save_signature(&request, &Signature::NotChecked, Some("1"), NOW)
+        .save_signature(&request, &Signature::NotChecked, NOW)
         .unwrap();
-    assert!(fixture.history.needs_check(&request, Some("1")).unwrap());
+    let again = [app(2, r"C:\Demo\demo.exe")];
+    assert_eq!(
+        fixture.history.signatures_to_check(&again).unwrap().len(),
+        1
+    );
 
     let mut fixture = fixture.restart();
     let requests = fixture.history.signatures_to_check(&[]).unwrap();

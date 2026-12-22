@@ -88,6 +88,10 @@ export function AlertsView({ source, search, latest }: Props) {
           <li>Apps that use only UDP, which includes some calls, games and browser traffic.</li>
           <li>Changes inside a script or package that Mukhbir already knows.</li>
           <li>An unsigned app that is replaced by another unsigned app in the same place.</li>
+          <li>
+            A replaced app whose file can't be read. It says "couldn't check" in the list above, but gives no alert.
+          </li>
+          <li>Harmful software that runs as you and tells Windows to trust its own certificate.</li>
           <li>Anything that happens while Mukhbir isn't running.</li>
         </ul>
         <p>

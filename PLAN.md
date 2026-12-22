@@ -554,6 +554,8 @@ Mukhbir **cannot**:
 - A script that disguises its own command line.
 - An unsigned app replaced by another unsigned app at the same path.
 - An app that uses only UDP.
+- A replaced app whose file can't be read. It's only marked "couldn't check".
+- Harmful software that runs as you and adds its own certificate to the ones Windows trusts.
 - A revoked certificate, because checking that would mean asking an outside server.
 
 It's a visibility tool, not an antivirus.

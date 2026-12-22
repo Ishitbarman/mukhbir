@@ -32,8 +32,6 @@ pub trait Capture: Send {
 
 /// Reads who made a program. It can take a while for a large file.
 pub trait Signatures: Send {
-    /// Changes whenever the file does. `None` when the file can't be read.
-    fn stamp(&self, path: &str) -> Option<String>;
     fn read(&self, path: &str) -> Signature;
 }
 

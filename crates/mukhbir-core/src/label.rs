@@ -20,12 +20,16 @@ pub fn safe_path(path: &str) -> String {
 
 fn clean(name: &str, max_chars: usize) -> String {
     let mut label = String::new();
-    for (index, character) in name.chars().enumerate() {
+    let text = name.trim_matches(' ');
+    // A space at either end is easy to miss, and `demo.exe ` is not `demo.exe`.
+    let start = name.len() - name.trim_start_matches(' ').len();
+    let inside = start..start + text.len();
+    for (index, (position, character)) in name.char_indices().enumerate() {
         if index == max_chars {
             label.push('…');
             break;
         }
-        if is_hidden(character) {
+        if is_hidden(character) || !inside.contains(&position) {
             label.push_str(&format!("[U+{:04X}]", u32::from(character)));
         } else {
             label.push(character);
@@ -47,6 +51,7 @@ fn is_hidden(character: char) -> bool {
             | '\u{2800}' // blank braille pattern
             | '\u{FEFF}' // byte order mark
             | '\u{FFF9}'..='\u{FFFB}' // annotation marks
+            | '\u{FFFE}'..='\u{FFFF}' // not characters, and not allowed in notifications
             | '\u{E0000}'..='\u{E01EF}' // invisible tags and variation selectors
         )
 }
@@ -67,6 +72,9 @@ mod tests {
         assert_eq!(safe_label("a\u{202E}b"), "a[U+202E]b");
         assert_eq!(safe_label("a\u{200B}b"), "a[U+200B]b");
         assert_eq!(safe_label("a\nb"), "a[U+000A]b");
+        assert_eq!(safe_label("a\u{FFFF}b"), "a[U+FFFF]b");
+        assert_eq!(safe_label(" a b "), "[U+0020]a b[U+0020]");
+        assert_eq!(safe_label(" "), "[U+0020]");
         assert_eq!(safe_label("a\u{17B4}b"), "a[U+17B4]b");
         assert_eq!(safe_label("a\u{180B}b"), "a[U+180B]b");
         assert_eq!(safe_label("a\u{180F}b"), "a[U+180F]b");

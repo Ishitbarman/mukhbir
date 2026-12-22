@@ -13,10 +13,6 @@ impl Capture for UnsupportedCapture {
 }
 
 impl Signatures for UnsupportedCapture {
-    fn stamp(&self, _: &str) -> Option<String> {
-        None
-    }
-
     fn read(&self, _: &str) -> Signature {
         Signature::NotChecked
     }
