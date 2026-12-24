@@ -251,7 +251,8 @@ mod windows {
             quoted(&project)
         );
         let started = Instant::now();
-        let recording = record(folder, &install, Duration::from_secs(300))?;
+        // GitHub's computers vary a lot. This took from 216 to over 300 seconds.
+        let recording = record(folder, &install, Duration::from_secs(600))?;
         let took = started.elapsed().as_secs();
         let packages = count_packages(&project.join("node_modules"));
         let (events, losses) = (recording.events.len(), recording.losses.clone());
