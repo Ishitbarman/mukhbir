@@ -15,6 +15,7 @@ const WORDS_FILE = ".privacy-words.local";
 const FORBIDDEN_FILES = /\.(db|sqlite3?|etl|pcap(ng)?|mmdb|log|gif|jpe?g|webp|mp4)$/i;
 const IMAGE = /\.(png|ico|icns)$/i;
 const IMAGE_HOME = "src-tauri/icons/";
+const DEMO = "docs/demo.gif"; // Made by scripts/record-demo.mjs, which only sees demo mode.
 const LOCKFILE = /(^|\/)(Cargo\.lock|package-lock\.json)$/;
 
 // Only addresses that can't belong to a real person or server.
@@ -58,6 +59,7 @@ export function scanText(text, { words = [], allow = [], addresses = true } = {}
 }
 
 export function scanFileName(name) {
+  if (name === DEMO) return null;
   if (FORBIDDEN_FILES.test(name)) return "file type that can hold private data";
   if (IMAGE.test(name) && !name.startsWith(IMAGE_HOME)) return "image outside the icons folder";
   return null;
@@ -88,7 +90,7 @@ function checkFile(name, read, options, report) {
   const nameProblem = scanFileName(name);
   if (nameProblem) report(name, nameProblem);
   for (const { problem } of scanText(name, { ...options, addresses: false })) report("a file name", problem);
-  if (IMAGE.test(name)) return;
+  if (IMAGE.test(name) || name === DEMO) return;
   const addresses = !LOCKFILE.test(name); // Versions in lockfiles can look like addresses.
   for (const { line, problem } of scanText(read(), { ...options, addresses })) report(`${name}:${line}`, problem);
 }

@@ -4,10 +4,14 @@
     "active": true,
     "targets": ["nsis"],
     "publisher": "Mukhbir",
+    "homepage": "https://github.com/Ishitbarman/mukhbir",
+    "copyright": "Apache-2.0",
+    "shortDescription": "Know who your laptop is talking to",
     "resources": {
       "../data/dbip-country.mmdb": "data/dbip-country.mmdb",
       "../data/dbip-asn.mmdb": "data/dbip-asn.mmdb",
       "../THIRD_PARTY.md": "THIRD_PARTY.md",
+      "../data/licences.txt": "licences.txt",
       "../LICENSE": "LICENSE",
       "../target/release/mukhbir-helper.exe": "mukhbir-helper.exe"
     },

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { version } from "../../package.json";
 import { AlertsView } from "./AlertsView";
 import { BlockedView } from "./BlockedView";
 import { ConnectionTable } from "./ConnectionTable";
@@ -257,7 +258,8 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
       </div>
       <footer>
         Connections shorter than a second can be missed. Locations are approximate. IP geolocation by DB-IP.com
-        (CC BY 4.0).
+        (CC BY 4.0). Mukhbir {version} never looks for updates by itself. New versions are at
+        github.com/Ishitbarman/mukhbir/releases.
       </footer>
     </>
   );

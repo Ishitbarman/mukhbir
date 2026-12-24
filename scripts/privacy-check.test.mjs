@@ -45,6 +45,9 @@ test("never repeats the private text it found", () => {
 test("blocks files that can hold private data", () => {
   assert.ok(scanFileName("history.db"));
   assert.ok(scanFileName("docs/screenshot.png"));
+  assert.equal(scanFileName("docs/demo.gif"), null);
+  assert.ok(scanFileName("docs/other.gif"));
+  assert.ok(scanFileName("ui/docs/demo.gif"));
   assert.equal(scanFileName("src-tauri/icons/icon.png"), null);
   assert.equal(scanFileName("README.md"), null);
 });

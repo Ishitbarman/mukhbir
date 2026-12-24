@@ -1,0 +1,62 @@
+# Pushing a tag like v1.2.3 builds and tests that version, and drafts a release.
+# Nobody else sees the draft until you publish it by hand.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: The tag fits the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
+      - name: The commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+  installer:
+    name: Installer
+    needs: check
+    uses: ./.github/workflows/installer.yml
+    with:
+      cache: false
+
+  draft:
+    name: Draft the release
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # To create the draft.
+      id-token: write # To prove that this workflow built the file.
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: release
+      - run: sha256sum -- *-setup.exe | tee SHA256SUMS.txt
+        working-directory: release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*-setup.exe
+      - run: sed "s/VERSION/${GITHUB_REF_NAME#v}/g" docs/release-notes.md > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "Mukhbir $GITHUB_REF_NAME" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

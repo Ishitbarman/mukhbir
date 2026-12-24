@@ -382,7 +382,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 5. Add undo, a "Blocked apps" page, and removal of all Mukhbir rules on uninstall (but not on update).
 6. Refuse to block `svchost.exe` and core Windows programs. Warn that blocking `node.exe` blocks **every** Node app.
 7. Watch for a blocked app that still connects, and say "This block isn't working".
-8. Add the helper to the installer, and set up the Windows virtual machine with you. It needs about 64 GB of disk and takes an evening, mostly downloading.
+8. Add the helper to the installer.
 
 **Done when**
 - You block a **copy** of `curl.exe`. The copy fails and the real `curl.exe` still works.
@@ -431,8 +431,8 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 
 ### M6: Windows launch
 - **Installer:** polish the NSIS installer from M3 and M4.
-- **Automated builds:** pushing a version tag makes GitHub Actions build, test and draft a release with checksums. You publish it by hand.
-- **Updates:** Tauri's updater [requires signed updates, and this can't be turned off](https://v2.tauri.app/plugin/updater/). Checking for updates contacts GitHub, so Mukhbir asks first. **Back up the signing key offline.** If it's lost, installed copies can't be updated.
+- **Automated builds:** pushing a version tag makes GitHub Actions build, test and draft a release with checksums. You publish it by hand. GitHub also signs a proof of which code the file was built from, without any key of ours.
+- **Updates:** by hand. You download the new installer and open it, and it keeps blocks and history. Mukhbir never contacts a server. An automatic updater was planned, but it needs a private key that someone keeps safe for as long as anyone uses Mukhbir, and that was too much for a small project.
 - **Repo pages:** README with a demo GIF recorded **in demo mode**, a privacy page, limits, licence, credits for DB-IP and `SECURITY.md`.
 
 **Code signing**
@@ -447,7 +447,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 
 Even a paid certificate [doesn't remove SmartScreen warnings straight away](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation).
 
-**Done when:** a clean Windows virtual machine can install, use, update and uninstall Mukhbir, with no rules left behind.
+**Done when:** one of GitHub's throwaway Windows computers can install, use, update and uninstall Mukhbir, with no rules left behind. The plan was a clean virtual machine with normal Windows, but that is skipped. So a first install on Windows 10 or 11 Home, with SmartScreen and without WebView2, stays untested.
 **You'll learn:** release engineering. **Main risk:** antivirus false alarms. We publish checksums and report them to the vendors.
 
 **Found in M5:** a virus scanner can keep a new program's files open for a while. Tauri's own installer check took the scanner for Mukhbir, tried to close it, and gave up. Ours looks only for Mukhbir, by its file name, so it also closes a copy that runs from another folder.
@@ -473,7 +473,7 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 | Place | What to test there |
 |---|---|
 | A real Windows laptop | Everything on Windows, including real UAC prompts |
-| Windows virtual machine ([free 90-day evaluation](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise)) | Install, update, uninstall, and blocking without a third-party firewall |
+| GitHub's throwaway Windows computers | Install, update, uninstall, and blocking without a third-party firewall |
 | Ubuntu virtual machine | All of Linux except real graphics drivers. WSL isn't a good stand-in for eBPF. |
 | GitHub's Mac machines | Builds and automated tests |
 | **A real Mac** | Security prompts, notifications, globe speed, menu bar and any Network Extension |
@@ -487,7 +487,7 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 | Unit | Identity, geo lookup, alert rules, process trees, rule checks, database upgrades | Every push |
 | Interface | Vitest component tests, including hostile names | Every push |
 | Windows integration | Open a real local connection and find it in the table | Every push, on GitHub's Windows machine |
-| Firewall and ETW | Real add, block, undo and remove-all | GitHub's throwaway Windows machine, then the virtual machine, **then** your laptop |
+| Firewall and ETW | Real add, block, undo and remove-all | GitHub's throwaway Windows machine, **then** your laptop |
 | Manual | Checklist for each milestone | You |
 
 **Testing blocks safely**
@@ -534,7 +534,7 @@ Every bug gets a test that fails before the fix. I'll show you the real output, 
 | **Fake app or package names** | The path and publisher appear beside the name, and unsigned apps are marked. Scripts are identified by location as well as package name. |
 | **A trusted app swapped for another** | A changed publisher or missing signature triggers a new alert (M3). |
 | **Database tampering** | The database is never trusted for admin actions. Undo checks the real firewall rule first. Malware running as you could still edit history, and we say so. |
-| **Unsafe updates** | Signed updates over HTTPS, no downgrades, and a release key kept out of the repo |
+| **Fake installers** | Checksums, and a proof from GitHub of which code each file was built from. Releases start from an empty computer, with GitHub Actions pinned to exact versions. There is no updater that could be misused. |
 | **Poisoned dependencies** | Lockfiles, few dependencies, npm scripts blocked, GitHub Actions pinned to exact versions, audits on every push |
 | **Your history leaking** | Local only, no full command lines, no crash uploads, and a preview before any export |
 
