@@ -86,6 +86,10 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
     setHideHomeNetwork(false);
     goTo("live");
   };
+  const showBlocked = () => {
+    setSearch(""); // It was about connections, and could hide the app.
+    goTo("blocked");
+  };
   // Someone clicked a notification.
   const wanted = view?.alertsWanted ?? 0;
   const [answered, setAnswered] = useState(0);
@@ -195,7 +199,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
               {...table}
               search={search}
               hideHomeNetwork={hideHomeNetwork}
-              onShowBlocked={() => goTo("blocked")}
+              onShowBlocked={showBlocked}
               onDeleted={() => {
                 setSelected(undefined);
                 forget();
@@ -235,7 +239,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
             source={source}
             row={selected}
             hasClosed={showsLive && view !== undefined && !current}
-            onShowBlocked={() => goTo("blocked")}
+            onShowBlocked={showBlocked}
             onClose={() => setSelected(undefined)}
           />
         )}

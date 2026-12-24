@@ -17,19 +17,29 @@ export function BlockedView({ source, search, latest }: Props) {
   const [asking, setAsking] = useState<string>(); // The rule that Windows is asking about.
 
   const newest = useRef(0);
+  const isReading = useRef(false);
   const load = useCallback(() => {
     // An answer from before an undo must not bring the app back.
     const mine = ++newest.current;
+    isReading.current = true;
     return source.blockedApps().then(
       (next) => {
         if (mine !== newest.current) return;
+        isReading.current = false;
         setData(next);
         setReadProblem(undefined);
       },
-      (error: unknown) => mine === newest.current && setReadProblem(String(error)),
+      (error: unknown) => {
+        if (mine !== newest.current) return;
+        isReading.current = false;
+        setReadProblem(String(error));
+      },
     );
   }, [source]);
-  useEffect(() => void load(), [load, latest]);
+  useEffect(() => {
+    // A slow answer would otherwise always be replaced by the next question.
+    if (!isReading.current) void load();
+  }, [load, latest]);
 
   const undo = (id: string) => {
     setAsking(id);

@@ -687,6 +687,7 @@ test("shows the exact rule before blocking, and blocks only after a yes", async 
   await wait(0);
   expect(sent).toHaveBeenLastCalledWith("block_app", { id: "0a" });
   blocked = [blockedApp];
+  type("203.0.113.5");
   click("See blocked apps");
   await wait(0);
   expect(screen.getByRole("heading", { name: "demo.exe" })).toBeTruthy();
@@ -748,6 +749,17 @@ test("a slow answer from before the undo doesn't bring the app back", async () =
   answer({ apps: [blockedApp], canChange });
   await wait(0);
   expect(screen.queryByRole("heading", { name: "demo.exe" })).toBeNull();
+});
+
+test("answers that take longer than a second still arrive", async () => {
+  live.mockImplementation(() => Promise.resolve(view([row()])));
+  blockedApps.mockImplementation(
+    () => new Promise((resolve) => setTimeout(() => resolve({ apps: [blockedApp], canChange }), 1500)),
+  );
+  await open();
+  click("Blocked");
+  await wait(1600);
+  expect(screen.getByRole("heading", { name: "demo.exe" })).toBeTruthy();
 });
 
 test("a block that doesn't work is marked", async () => {

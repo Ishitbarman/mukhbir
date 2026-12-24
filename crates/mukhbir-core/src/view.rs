@@ -90,9 +90,11 @@ pub fn observe(snapshot: &Snapshot, locations: &Locations) -> Vec<Observed> {
         .collect();
     let is_incoming = |local: SocketAddr| {
         let (ip, port) = address(local);
-        // An app that listens on "all addresses" is listed with an empty one.
-        let all = [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
-        listening.contains(&(ip, port)) || all.iter().any(|all| listening.contains(&(*all, port)))
+        // An app that listens on "all addresses" is listed with an empty one. The IPv6 one often
+        // covers IPv4 too, and Windows doesn't say when it doesn't.
+        listening.contains(&(ip, port))
+            || listening.contains(&(Ipv6Addr::UNSPECIFIED.into(), port))
+            || (ip.is_ipv4() && listening.contains(&(Ipv4Addr::UNSPECIFIED.into(), port)))
     };
     snapshot
         .connections

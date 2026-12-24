@@ -24,7 +24,7 @@ const EVERY: Duration = Duration::from_secs(1);
 const TOO_OLD: Duration = Duration::from_secs(10);
 /// How often to read the firewall rules. Another program can change them too.
 const READ_RULES_EVERY: Duration = Duration::from_secs(30);
-/// While someone looks at the blocked apps, or a block seems to have failed.
+/// While someone looks at the blocked apps.
 const READ_RULES_SOON: Duration = Duration::from_secs(5);
 
 /// What the window shows for "right now".
@@ -200,9 +200,9 @@ impl Monitor {
         let has_failed = |facts: &BlockFacts| facts.is_online && facts.failed.is_none();
         let mut seen = self.blocks.seen(READ_RULES_EVERY)?;
         let mut facts = look(&seen)?;
-        if facts.iter().any(has_failed) {
+        if seen.is_on && facts.iter().any(has_failed) {
             // Perhaps someone has just removed the rule, or turned the firewall off.
-            seen = self.blocks.seen(READ_RULES_SOON)?;
+            seen = self.blocks.seen(Duration::ZERO)?;
             facts = look(&seen)?;
         }
         let mut notices = Vec::new();
@@ -510,7 +510,8 @@ mod tests {
     fn a_firewall_that_is_off_is_the_reason_and_not_a_failure() {
         let (_folder, monitor, fake, mut online) = blocked();
         fake.0.lock().unwrap().is_off = true;
-        monitor.blocks.seen(Duration::ZERO).unwrap();
+        // The last answer from Windows still says that it's on.
+        assert!(monitor.blocks.seen(READ_RULES_EVERY).unwrap().is_on);
         check(&monitor, &mut online, now_ms());
         let list = serde_json::to_value(monitor.blocked_apps().unwrap()).unwrap();
         assert!(list["apps"][0]["failed"].is_null());

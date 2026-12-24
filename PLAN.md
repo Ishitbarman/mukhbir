@@ -521,7 +521,7 @@ Every bug gets a test that fails before the fix. I'll show you the real output, 
 | Threat | Protection |
 |---|---|
 | **Command injection** through app names or paths | No shell or built-up command text. The helper calls the firewall API with typed values, and accepts only a full path to an existing local `.exe`. Tests use names with quotes, `&`, `;` and odd Unicode. |
-| **Misuse of admin rights** | The helper has a short fixed command list, checks every request itself, and exits when done. It can't run programs or edit other rules. It lives in Program Files. |
+| **Misuse of admin rights** | The helper has a short fixed command list, checks every request itself, and exits when done. It can't run programs or edit other rules. It lives in Program Files, and loads libraries only from Windows itself. The uninstaller starts it only from the folder where Mukhbir was installed. |
 | **Another program talking to the helper** | In M4 there is no way to talk to it: it takes one command at the start, checks it, and ends. From M5, the pipe has a random name, allows only your account, rejects remote computers and checks that the caller is Mukhbir. Windows' [default pipe settings let everyone read](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights), so we set our own. |
 | **Websites reaching a local server** | There isn't one. The interface also blocks all outside pages and requests. |
 | **Malicious names in the interface** | Names appear as plain text, never as HTML. Long names are cut and hidden direction-changing characters are made visible. Globe labels get the same treatment. |

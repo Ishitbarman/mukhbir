@@ -55,6 +55,7 @@ Click a connection and choose **Block this app**. Mukhbir first shows the exact 
 - A block covers one program file. Blocking `node.exe` blocks every Node app, and a new version in another folder isn't covered.
 - Mukhbir refuses to block programs that Windows needs, such as `svchost.exe`.
 - It only ever removes rules that it added. Uninstalling removes all of them, and updating keeps them.
+- If a newer installer offers to uninstall the old version first, and you cancel after that, your blocks stay without Mukhbir. Install it again, or use the command below.
 - If a blocked app goes online anyway, Mukhbir tells you.
 
 To remove every block without Mukhbir, open PowerShell as an admin and run:

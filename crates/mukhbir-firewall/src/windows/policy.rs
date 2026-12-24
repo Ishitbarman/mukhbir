@@ -109,12 +109,14 @@ pub fn add(rule: &Rule) -> Result<(), FirewallError> {
         new.SetEnabled(VARIANT_TRUE)?;
         rules.Add(&new)?;
     }
-    let saved = read_all(&rules)?;
-    if saved.iter().any(|saved| saved == rule) {
-        return Ok(());
-    }
+    let problem = match read_all(&rules) {
+        Ok(saved) if saved.contains(rule) => return Ok(()),
+        Ok(_) => FirewallError::SavedDifferently,
+        Err(error) => error,
+    };
+    // If this fails too, the rule is still listed in the window, where it can be undone.
     take_away(&rules, &rule.name)?;
-    Err(FirewallError::SavedDifferently)
+    Err(problem)
 }
 
 fn same_program(a: &Rule, b: &Rule) -> bool {

@@ -31,6 +31,16 @@ fn rules_of_others() -> Vec<String> {
     rules
 }
 
+/// Windows can take a moment to apply a rule.
+fn soon(is_true: impl Fn() -> bool) -> bool {
+    (0..10).any(|_| {
+        is_true() || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            false
+        }
+    })
+}
+
 fn can_connect(curl: &Path) -> bool {
     Command::new(curl)
         .args([
@@ -79,12 +89,12 @@ fn blocks_one_program_and_undoes_it() {
     );
     let again = Rule::block(&new_id().unwrap(), &path);
     assert_eq!(add(&again), Err(FirewallError::AlreadyBlocked));
-    assert!(!can_connect(&copy), "the copy is blocked");
+    assert!(soon(|| !can_connect(&copy)), "the copy is blocked");
     assert!(can_connect(real), "the real one still works");
 
     remove(&id).unwrap();
     assert_eq!(blocks().unwrap(), []);
-    assert!(can_connect(&copy), "it works again");
+    assert!(soon(|| can_connect(&copy)), "it works again");
     assert_eq!(remove(&id), Err(FirewallError::NotOurs));
 
     for name in ["one.exe", "two.exe"] {

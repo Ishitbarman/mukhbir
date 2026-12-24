@@ -125,7 +125,8 @@ impl Blocks {
             .filter(|rule| rule.id().is_some_and(|offered| offered.as_str() == id))
             .ok_or("that rule isn't on screen any more")?;
         self.change(&Change::Block(rule.clone()), window)?;
-        *lock(&self.offered) = None;
+        // Unless the window has asked about another app in the meantime.
+        lock(&self.offered).take_if(|offered| *offered == rule);
         // The helper has checked too, but only this proves it to us.
         match self.seen(Duration::ZERO)?.rules.contains(&rule) {
             true => Ok(()),
