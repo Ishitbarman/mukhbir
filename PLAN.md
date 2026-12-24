@@ -2,6 +2,12 @@
 
 *Know who your laptop is talking to.*
 
+## Status: finished
+
+**The project ended with M6 on 24 December 2026.** Everything planned for Windows is built (M1 to M6), except the automatic updater, which M6 explains. The Linux and Mac versions (M7 and M8) weren't started, and there are no plans to. Their sections stay as notes for anyone who wants to continue.
+
+A few checks were never done by hand. They are the open boxes in `docs/checklists`.
+
 ## Context
 
 People install packages, editor extensions, installers and random repos, and any of them could send data out unnoticed. Mukhbir shows which apps are online and where they connect, alerts on new ones, blocks them, and reports what an install contacted.
@@ -452,7 +458,7 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 
 **Found in M5:** a virus scanner can keep a new program's files open for a while. Tauri's own installer check took the scanner for Mukhbir, tried to close it, and gave up. Ours looks only for Mukhbir, by its file name, so it also closes a copy that runs from another folder.
 
-### M7: Linux launch
+### M7: Linux launch (not started)
 - Add `/proc` capture, then an eBPF helper for Install Watch and domains.
 - Ship `.deb` and AppImage, starting with Ubuntu. No signing cost.
 - Hide blocking and say why. nfqueue is a later project.
@@ -460,7 +466,7 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 **Done when:** the M1, M2, M3 and M5 checks pass in an Ubuntu virtual machine.
 **You'll learn:** `/proc`, eBPF and Linux capabilities. **Main risk:** the globe on some graphics drivers.
 
-### M8: macOS, view-only
+### M8: macOS, view-only (not started)
 - Add connection capture for your own apps. Keep the list, globe and alerts.
 - GitHub's free macOS machines can build it and run automated tests.
 - Notarization needs the paid programme at [$99 a year](https://v2.tauri.app/distribute/sign/macos/). Without it, users must go to [System Settings and choose Open Anyway](https://developer.apple.com/news/?id=saqachfa).
