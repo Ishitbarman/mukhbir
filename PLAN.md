@@ -382,7 +382,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 5. Add undo, a "Blocked apps" page, and removal of all Mukhbir rules on uninstall (but not on update).
 6. Refuse to block `svchost.exe` and core Windows programs. Warn that blocking `node.exe` blocks **every** Node app.
 7. Watch for a blocked app that still connects, and say "This block isn't working".
-8. Add the helper to the installer, and set up the Windows virtual machine with you. It needs about 64 GB of disk and takes an evening, mostly downloading.
+8. Add the helper to the installer.
 
 **Done when**
 - You block a **copy** of `curl.exe`. The copy fails and the real `curl.exe` still works.
@@ -473,7 +473,7 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 | Place | What to test there |
 |---|---|
 | A real Windows laptop | Everything on Windows, including real UAC prompts |
-| Windows virtual machine ([free 90-day evaluation](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise)) | Install, update, uninstall, and blocking without a third-party firewall |
+| GitHub's throwaway Windows computers | Install, update, uninstall, and blocking without a third-party firewall |
 | Ubuntu virtual machine | All of Linux except real graphics drivers. WSL isn't a good stand-in for eBPF. |
 | GitHub's Mac machines | Builds and automated tests |
 | **A real Mac** | Security prompts, notifications, globe speed, menu bar and any Network Extension |
@@ -487,7 +487,7 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 | Unit | Identity, geo lookup, alert rules, process trees, rule checks, database upgrades | Every push |
 | Interface | Vitest component tests, including hostile names | Every push |
 | Windows integration | Open a real local connection and find it in the table | Every push, on GitHub's Windows machine |
-| Firewall and ETW | Real add, block, undo and remove-all | GitHub's throwaway Windows machine, then the virtual machine, **then** your laptop |
+| Firewall and ETW | Real add, block, undo and remove-all | GitHub's throwaway Windows machine, **then** your laptop |
 | Manual | Checklist for each milestone | You |
 
 **Testing blocks safely**
