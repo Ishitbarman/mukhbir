@@ -7,10 +7,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const PORT = 9333;
 const SIZE = { width: 1100, height: 680 };
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function until(what, attempt) {
   for (let i = 0; i < 60; i++) {
@@ -30,7 +30,7 @@ const browser = spawn(process.env.CHROME ?? "google-chrome", [
 try {
   const pages = () => fetch(`http://127.0.0.1:${PORT}/json/list`).then((answer) => answer.json());
   const page = await until("Opening the browser", async () => (await pages()).find(({ type }) => type === "page"));
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  const socket = new globalThis.WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => Object.assign(socket, { onopen: resolve, onerror: reject }));
   const waiting = new Map();
   socket.onmessage = ({ data }) => {
