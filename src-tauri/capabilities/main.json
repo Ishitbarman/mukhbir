@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The window can see connections and history, delete the history, keep a few settings, manage alerts, ask to block an app or undo that, start itself with Windows, and nothing else",
+  "description": "The window can see connections and history, delete the history, keep a few settings, manage alerts, ask to block an app or undo that, record an install and save its report in Downloads, start itself with Windows, and nothing else",
   "windows": ["main"],
-  "permissions": ["allow-live-view", "allow-search-history", "allow-delete-everything", "allow-settings", "allow-save-settings", "allow-alerts", "allow-dismiss-alerts", "allow-mute-app", "allow-blocked-apps", "allow-preview-block", "allow-block-app", "allow-unblock-app", "allow-start-with-windows", "allow-set-start-with-windows"]
+  "permissions": ["allow-live-view", "allow-search-history", "allow-delete-everything", "allow-settings", "allow-save-settings", "allow-alerts", "allow-dismiss-alerts", "allow-mute-app", "allow-blocked-apps", "allow-preview-block", "allow-block-app", "allow-unblock-app", "allow-recording-status", "allow-start-recording", "allow-stop-recording", "allow-recordings", "allow-recording", "allow-recording-text", "allow-export-recording", "allow-start-with-windows", "allow-set-start-with-windows"]
 }

@@ -27,7 +27,7 @@ const BUFFERS: (u32, u32) = (64, 256);
 const WAITING: usize = 100_000;
 /// Windows holds events back for up to a second. A short script would be gone by then, and the
 /// app couldn't find out its name any more.
-const HURRY: Duration = Duration::from_millis(100);
+const HURRY: Duration = Duration::from_millis(20);
 /// Some events come a little late.
 const AFTER_STOP: Duration = Duration::from_secs(3);
 

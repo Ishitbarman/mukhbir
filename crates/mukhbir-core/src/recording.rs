@@ -13,6 +13,8 @@ use crate::connection::is_home_network;
 use crate::view::described;
 use crate::{Location, Locations, ProcessInfo, Script, ScriptHost, safe_label};
 
+mod text;
+
 /// The process ID and the time it was created. Windows reuses the ID, but never both.
 pub type ProcessId = (u32, i64);
 

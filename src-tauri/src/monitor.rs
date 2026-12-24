@@ -10,9 +10,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mukhbir_core::{
-    Alerts, BlockFacts, ConnectionRow, History, HistoryError, HistoryPage, ListenerRow, Locations,
-    Notice, Observed, Settings, SignatureRequest, block_failed_notice, connection_rows,
-    listener_rows, observe,
+    Alerts, BlockFacts, ConnectionRow, History, HistoryError, HistoryPage, Linked, ListenerRow,
+    Locations, Notice, Observed, Report, SavedRecording, Settings, SignatureRequest,
+    block_failed_notice, connection_rows, listener_rows, observe,
 };
 use mukhbir_platform::{Capture, Firewall, Signatures};
 use serde::Serialize;
@@ -238,9 +238,25 @@ impl Monitor {
     }
 
     pub fn preview_block(&self, row_id: &str) -> Result<Preview, String> {
+        self.blocks.preview(&self.program(row_id)?)
+    }
+
+    /// The path of the program behind a connection.
+    pub fn program(&self, row_id: &str) -> Result<String, String> {
         let program = self.with_history(|history| history.program_of(row_id))?;
-        let program = program.ok_or("Mukhbir doesn't know where this program is")?;
-        self.blocks.preview(&program)
+        program.ok_or("Mukhbir doesn't know where this program is".into())
+    }
+
+    pub fn save_recording(&self, linked: &Linked) -> Result<(i64, Report), String> {
+        self.with_history(|history| history.save_recording(linked))
+    }
+
+    pub fn recordings(&self) -> Result<Vec<SavedRecording>, String> {
+        self.with_history(|history| history.recordings())
+    }
+
+    pub fn recording(&self, id: i64) -> Result<Option<Report>, String> {
+        self.with_history(|history| history.recording(id))
     }
 
     /// Someone clicked a notification.
@@ -317,7 +333,7 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     let since_1970 = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();

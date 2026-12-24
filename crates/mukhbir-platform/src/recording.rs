@@ -13,7 +13,7 @@ use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mukhbir_core::{ProcessId, ProcessInfo, Recording};
+use mukhbir_core::{ProcessId, ProcessInfo, Recording, same_file};
 use mukhbir_ipc::{Event, EventKind, Losses, Message, Running};
 use mukhbir_record::Order;
 
@@ -57,7 +57,13 @@ pub struct LiveRecording {
     has_ended: Arc<AtomicBool>,
 }
 
-pub fn begin(line: Line, computer: impl Computer) -> Result<LiveRecording, RecordError> {
+/// `also` is the path of a program that's already running. All of its processes count, because
+/// apps like VS Code have many.
+pub fn begin(
+    line: Line,
+    computer: impl Computer,
+    also: Option<&str>,
+) -> Result<LiveRecording, RecordError> {
     let Line {
         messages,
         mut order,
@@ -106,6 +112,19 @@ pub fn begin(line: Line, computer: impl Computer) -> Result<LiveRecording, Recor
             _ => {}
         }
     };
+
+    if let Some(also) = also {
+        let chosen = recording
+            .snapshot
+            .iter()
+            .filter(|process| same_file(&process.program, also));
+        recording
+            .roots
+            .extend(chosen.map(|process| (process.pid, process.created)));
+        if recording.roots.is_empty() {
+            return Err(RecordError::AppHasClosed);
+        }
+    }
 
     recording.started = computer.now_ms();
     let terminal = computer.open_terminal()?;
@@ -289,7 +308,7 @@ mod tests {
             .into_iter()
             .for_each(|message| sender.send(message).unwrap());
         drop(sender);
-        let result = begin(line, computer.clone());
+        let result = begin(line, computer.clone(), None);
         (computer.steps.lock().unwrap().clone(), result)
     }
 
@@ -340,7 +359,7 @@ mod tests {
         all_good()
             .into_iter()
             .for_each(|message| sender.send(message).unwrap());
-        let live = begin(line, computer.clone()).unwrap();
+        let live = begin(line, computer.clone(), None).unwrap();
         assert!(!live.has_ended());
         sender.send(started(TERMINAL)).unwrap();
         let losses = Losses {
@@ -356,6 +375,41 @@ mod tests {
             (vec![TERMINAL], vec![TEST])
         );
         assert_eq!(computer.steps.lock().unwrap().last(), Some(&"stop"));
+    }
+
+    #[test]
+    fn every_process_of_a_chosen_app_is_recorded_too() {
+        let running = |pid, name: &str| Running {
+            pid,
+            created: 1,
+            parent: 0,
+            program: format!(r"C:\Demo\{name}"),
+        };
+        for (also, roots) in [
+            (
+                r"c:\demo\EDITOR.exe",
+                Some(vec![(21, 1), (23, 1), TERMINAL]),
+            ),
+            (r"C:\Demo\closed.exe", None),
+        ] {
+            let computer = FakeComputer::default();
+            let (sender, line) = helper(&computer);
+            let mut messages = all_good();
+            let list = vec![
+                running(21, "editor.exe"),
+                running(22, "other.exe"),
+                running(23, "editor.exe"),
+            ];
+            *messages.last_mut().unwrap() = Message::Running(list);
+            messages
+                .into_iter()
+                .for_each(|message| sender.send(message).unwrap());
+            drop(sender);
+            let result = begin(line, computer.clone(), Some(also));
+            let opened = computer.steps.lock().unwrap().contains(&"terminal");
+            assert_eq!(opened, roots.is_some());
+            assert_eq!(result.ok().map(|live| live.stop().unwrap().roots), roots);
+        }
     }
 
     #[test]

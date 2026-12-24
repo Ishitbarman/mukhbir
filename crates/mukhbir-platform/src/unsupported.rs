@@ -28,7 +28,7 @@ impl Recorder for UnsupportedCapture {
         Err(RecordError::Unsupported)
     }
 
-    fn start(&self, _: isize) -> Result<LiveRecording, RecordError> {
+    fn start(&self, _: Option<&str>, _: isize) -> Result<LiveRecording, RecordError> {
         Err(RecordError::Unsupported)
     }
 }

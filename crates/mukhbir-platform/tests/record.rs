@@ -92,7 +92,7 @@ mod windows {
         let mut terminal_args: Vec<String> = args.map(String::from).to_vec();
         terminal_args.push(script);
         let live = WindowsRecorder { terminal_args }
-            .start_unchecked(0)
+            .start_unchecked(None, 0)
             .map_err(text)?;
         let until = Instant::now() + patience;
         while !done.exists() && !live.has_ended() {

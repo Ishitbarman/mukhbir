@@ -48,15 +48,19 @@ impl Recorder for WindowsRecorder {
             .ok_or(RecordError::NotInstalled)
     }
 
-    fn start(&self, window: isize) -> Result<LiveRecording, RecordError> {
+    fn start(&self, also: Option<&str>, window: isize) -> Result<LiveRecording, RecordError> {
         self.can_record()?;
-        self.start_unchecked(window)
+        self.start_unchecked(also, window)
     }
 }
 
 impl WindowsRecorder {
     /// Only for tests on throwaway computers, where everything already runs as admin.
-    pub fn start_unchecked(&self, window: isize) -> Result<LiveRecording, RecordError> {
+    pub fn start_unchecked(
+        &self,
+        also: Option<&str>,
+        window: isize,
+    ) -> Result<LiveRecording, RecordError> {
         let helper = installed_helper().ok_or(RecordError::NotInstalled)?;
         let pipes = Pipes::create().map_err(|error| RecordError::Pipe(error.to_string()))?;
         let request = format!("record {}", pipes.channel.as_str());
@@ -86,7 +90,7 @@ impl WindowsRecorder {
             order: Box::new(move |order| orders.send(order).is_ok()),
         };
         let terminal_args = self.terminal_args.clone();
-        begin(line, WindowsComputer { terminal_args })
+        begin(line, WindowsComputer { terminal_args }, also)
     }
 }
 
@@ -230,7 +234,7 @@ mod tests {
 
     #[test]
     fn a_copy_that_is_not_installed_cannot_record() {
-        let error = WindowsRecorder::default().start(0).err().unwrap();
+        let error = WindowsRecorder::default().start(None, 0).err().unwrap();
         // GitHub's computer runs everything as admin.
         assert!(matches!(
             error,

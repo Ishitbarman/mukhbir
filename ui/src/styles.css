@@ -328,3 +328,60 @@ dd {
 .block ul {
   padding-left: 1.2rem;
 }
+
+.record section,
+.record article {
+  padding: 8px 20px;
+}
+
+.record article {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.record .cards {
+  padding: 0;
+}
+
+.record h3 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+}
+
+.record .title {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.record pre {
+  max-height: 320px;
+  padding: 10px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+.incomplete {
+  margin-bottom: 16px;
+  padding: 8px 16px;
+  border: 2px solid #b3433a;
+  border-radius: 6px;
+}
+
+.tree {
+  padding: 0;
+  list-style: none;
+}
+
+.tree li {
+  padding: 3px 0;
+}
+
+.tree strong {
+  color: var(--accent);
+  font-weight: 500;
+}

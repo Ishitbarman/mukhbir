@@ -12,6 +12,13 @@ const COMMANDS: &[&str] = &[
     "preview_block",
     "block_app",
     "unblock_app",
+    "recording_status",
+    "start_recording",
+    "stop_recording",
+    "recordings",
+    "recording",
+    "recording_text",
+    "export_recording",
     "start_with_windows",
     "set_start_with_windows",
 ];

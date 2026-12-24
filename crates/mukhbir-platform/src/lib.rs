@@ -50,6 +50,8 @@ pub enum RecordError {
     SelfTest(String),
     #[error("Windows didn't report Mukhbir's own test, so a recording would miss things too")]
     NoEvents,
+    #[error("the app you chose has closed")]
+    AppHasClosed,
     #[error("the terminal couldn't open ({0})")]
     Terminal(String),
     #[error("Mukhbir can't record on this system yet")]
@@ -60,8 +62,9 @@ pub enum RecordError {
 pub trait Recorder: Send + Sync {
     /// Says why not, before Windows asks anything.
     fn can_record(&self) -> Result<(), RecordError>;
-    /// Returns once the terminal is open. `window` is where Windows' question belongs.
-    fn start(&self, window: isize) -> Result<LiveRecording, RecordError>;
+    /// Returns once the terminal is open. `also` is a program that's already running and should
+    /// be recorded too. `window` is where Windows' question belongs.
+    fn start(&self, also: Option<&str>, window: isize) -> Result<LiveRecording, RecordError>;
 }
 
 /// Reads what is open right now.
