@@ -40,6 +40,7 @@ fn node_script(pid: u32, remote: &str) -> Observed {
             asn: Some(65000),
         },
         domain: None,
+        is_incoming: false,
     }
 }
 

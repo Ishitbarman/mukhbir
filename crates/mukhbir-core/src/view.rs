@@ -1,5 +1,7 @@
 //! Turns what the operating system reported into the rows on screen.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use crate::connection::is_home_network;
@@ -19,6 +21,8 @@ pub struct Observed {
     /// record DNS events. It belongs to this one connection, because many websites can share
     /// an address.
     pub domain: Option<(String, String)>,
+    /// Another device started it. A block of outgoing connections doesn't cover it.
+    pub is_incoming: bool,
 }
 
 /// One connection in the live list or the history. Every text in it is safe to show.
@@ -76,6 +80,13 @@ impl Script {
 
 /// Adds the process and location to every connection that leaves this computer.
 pub fn observe(snapshot: &Snapshot, locations: &Locations) -> Vec<Observed> {
+    // Only the port counts, because a server can hand its connections to another process.
+    let listening: HashSet<u16> = snapshot
+        .connections
+        .iter()
+        .filter(|connection| connection.state == TcpState::Listen)
+        .map(|connection| connection.local.port())
+        .collect();
     snapshot
         .connections
         .iter()
@@ -85,6 +96,7 @@ pub fn observe(snapshot: &Snapshot, locations: &Locations) -> Vec<Observed> {
             process: snapshot.processes.get(&connection.pid).cloned(),
             location: locations.find(connection.remote.ip()),
             domain: None,
+            is_incoming: listening.contains(&connection.local.port()),
         })
         .collect()
 }
@@ -244,6 +256,22 @@ mod tests {
         assert_eq!(list[0].remote_ip, "203.0.113.5");
         assert_eq!(list[0].remote_port, 443);
         assert_eq!(list[0].domain, None);
+    }
+
+    #[test]
+    fn a_connection_to_a_port_that_an_app_listens_on_is_incoming() {
+        let mut server = connection(7, "0.0.0.0:0");
+        server.state = TcpState::Listen;
+        let mut visitor = connection(8, "203.0.113.5:50000");
+        server.local.set_port(8080);
+        visitor.local.set_port(8080);
+        let snapshot = Snapshot {
+            connections: vec![server, visitor, connection(7, "203.0.113.5:443")],
+            ..Default::default()
+        };
+        let observed = observe(&snapshot, &Locations::default());
+        let incoming: Vec<_> = observed.iter().map(|item| item.is_incoming).collect();
+        assert_eq!(incoming, [true, false]);
     }
 
     #[test]

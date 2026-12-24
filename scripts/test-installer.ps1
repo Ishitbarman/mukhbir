@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 if ($env:MUKHBIR_CHANGE_FIREWALL -ne '1') { throw 'This changes the firewall. Run it only on a throwaway computer.' }
 
-$setup = (Get-ChildItem target/release/bundle/nsis/*-setup.exe).FullName
+$setup = (Get-ChildItem target/release/bundle/nsis/*-setup.exe | Sort-Object LastWriteTime)[-1].FullName
 $folder = Join-Path $env:ProgramFiles 'Mukhbir'
 $helper = Join-Path $folder 'mukhbir-helper.exe'
 $uninstall = Join-Path $folder 'uninstall.exe'
@@ -65,6 +65,11 @@ $env:MUKHBIR_INSTALLER = $null
 Assert 'replacing the old version keeps the block' ((Get-Rules) -eq 1)
 
 Start-Program $setup '/S'
+# This one shows its window, asks nothing, and does run the old uninstaller first.
+$old = (Get-Item $uninstall).CreationTimeUtc
+Start-Program $setup '/P'
+Assert 'the installer itself replaces the old version and keeps the block' ((Get-Rules) -eq 1 -and (Test-Path $helper) -and (Get-Item $uninstall).CreationTimeUtc -ne $old)
+
 Start-Program $uninstall '/S'
 Wait-Until 'uninstalling removes the app' { -not (Test-Path $uninstall) }
 Assert 'uninstalling removes every rule' ((Get-Rules) -eq 0)

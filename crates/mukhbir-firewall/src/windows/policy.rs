@@ -190,7 +190,13 @@ fn read_one(rule: &INetFwRule) -> Result<Rule, FirewallError> {
         let profiles = rule.Profiles()?;
         let protocol = rule.Protocol()?;
         // Everything that could make a rule apply to less than the whole program.
+        // Empty unless the rule is only for certain network adapters.
+        let adapters = match rule.Interfaces() {
+            Ok(adapters) if adapters.is_empty() => "",
+            _ => "some",
+        };
         let limits = [
+            ("network adapters", adapters.to_string()),
             ("service", text(rule.ServiceName())),
             ("local ports", text(rule.LocalPorts())),
             ("remote ports", text(rule.RemotePorts())),

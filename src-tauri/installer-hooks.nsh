@@ -6,6 +6,20 @@
 !define MUI_CUSTOMFUNCTION_GUIINIT MarkInstaller
 
 Function MarkInstaller
+  ; When you open the installer of the version you already have, it offers to uninstall. That is a
+  ; real uninstall, so it gets no mark. Without questions (/P), it always installs again.
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/P" $1
+  ${If} ${Errors}
+    ClearErrors
+    GetDLLVersion "$EXEPATH" $0 $1
+    GetDLLVersion "$INSTDIR\mukhbir.exe" $2 $3
+    ${IfNot} ${Errors}
+    ${AndIf} "$0.$1" == "$2.$3"
+      Return
+    ${EndIf}
+  ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariable(t "MUKHBIR_INSTALLER", t "1")'
 FunctionEnd
 
@@ -13,6 +27,8 @@ FunctionEnd
   ReadEnvStr $0 "MUKHBIR_INSTALLER"
   ${If} $UpdateMode <> 1
   ${AndIf} $0 != "1"
+    ; You can still cancel here, so it comes before anything is removed.
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
     ; Whoever starts the uninstaller can choose $INSTDIR, and we are about to run a program from it
     ; as admin. So it has to be the folder that the installer wrote down, which only admins can
     ; change, and it has to be in Program Files, where only admins can replace the helper.

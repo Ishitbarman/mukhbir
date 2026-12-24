@@ -30,6 +30,7 @@ fn app(pid: u32, path: &str) -> Observed {
         }),
         location: Location::default(),
         domain: None,
+        is_incoming: false,
     }
 }
 

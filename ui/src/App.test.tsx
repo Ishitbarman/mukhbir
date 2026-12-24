@@ -24,6 +24,7 @@ const saveSettings = vi.fn<(settings: Settings) => Promise<null>>();
 const alerts = vi.fn<() => Promise<Alerts>>();
 let blocked: BlockedApp[] = [];
 let canChange = true;
+const blockedApps = vi.fn<() => Promise<{ apps: BlockedApp[]; canChange: boolean }>>();
 /** Every other command, with what was sent along. */
 const sent = vi.fn<(command: string, args: unknown) => Promise<unknown>>();
 
@@ -68,6 +69,7 @@ beforeEach(() => {
   sent.mockReset().mockResolvedValue(null);
   blocked = [];
   canChange = true;
+  blockedApps.mockReset().mockImplementation(() => Promise.resolve({ apps: blocked, canChange }));
   // The test browser has no canvas, and never scrolls or changes size.
   Element.prototype.scrollIntoView = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -84,7 +86,7 @@ beforeEach(() => {
     if (command === "settings") return settings();
     if (command === "save_settings") return saveSettings((args as { settings: Settings }).settings);
     if (command === "alerts") return alerts();
-    if (command === "blocked_apps") return Promise.resolve({ apps: blocked, canChange });
+    if (command === "blocked_apps") return blockedApps();
     if (["block_app", "unblock_app", "preview_block", "dismiss_alerts", "mute_app", "start_with_windows", "set_start_with_windows"].includes(command)) {
       return sent(command, args);
     }
@@ -729,6 +731,23 @@ test("undo asks for one rule and then reads the list again", async () => {
   await wait(0);
   expect(sent).toHaveBeenCalledWith("unblock_app", { id: "0a" });
   expect(screen.getByText(/isn't blocking anything/)).toBeTruthy();
+});
+
+test("a slow answer from before the undo doesn't bring the app back", async () => {
+  live.mockImplementation(() => Promise.resolve(view([row()])));
+  blocked = [blockedApp];
+  await open();
+  click("Blocked");
+  await wait(0);
+  let answer: (old: { apps: BlockedApp[]; canChange: boolean }) => void = () => expect.fail("never asked");
+  blockedApps.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  await wait(1000); // The page asks again, and this time the answer is slow.
+  blocked = [];
+  click("Undo the block of demo.exe");
+  await wait(0);
+  answer({ apps: [blockedApp], canChange });
+  await wait(0);
+  expect(screen.queryByRole("heading", { name: "demo.exe" })).toBeNull();
 });
 
 test("a block that doesn't work is marked", async () => {

@@ -78,7 +78,9 @@ impl History {
             None => {
                 self.database.execute(
                     "INSERT INTO firewall_rules (id, program, created) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (id) DO UPDATE SET removed = NULL",
+                     ON CONFLICT (id) DO UPDATE SET
+                         program = excluded.program, created = excluded.created,
+                         removed = NULL, failed = NULL",
                     params![block.id, block.program, now],
                 )?;
                 (now, None)
@@ -99,6 +101,10 @@ impl History {
                 if path_key(path) == key {
                     facts.also_runs_from = Some(path.clone());
                 }
+                continue;
+            }
+            let row = self.open.get(&Ends::of(&item.connection));
+            if item.is_incoming || row.is_some_and(|row| row.is_incoming) {
                 continue;
             }
             // Other states can be left over from attempts that the firewall stopped.
@@ -205,6 +211,7 @@ mod tests {
             }),
             location: Location::default(),
             domain: None,
+            is_incoming: false,
         }
     }
 
@@ -255,6 +262,31 @@ mod tests {
         attempt.connection.state = TcpState::SynSent;
         let facts = look(&mut history, &[attempt], NOW + 60_000);
         assert!(!facts.is_online && !facts.has_old_connection);
+    }
+
+    #[test]
+    fn a_visitor_does_not_mean_that_the_block_failed() {
+        let (_folder, mut history) = new_history();
+        look(&mut history, &[], NOW);
+        let mut visitor = online(PROGRAM, 1);
+        visitor.is_incoming = true;
+        let facts = look(&mut history, &[visitor], NOW + 60_000);
+        assert!(!facts.is_online && !facts.has_old_connection);
+        // The app has stopped listening, but it's still the same visitor.
+        let facts = look(&mut history, &[online(PROGRAM, 1)], NOW + 61_000);
+        assert!(!facts.is_online && !facts.has_old_connection);
+    }
+
+    #[test]
+    fn a_rule_that_comes_back_starts_again() {
+        let (_folder, mut history) = new_history();
+        look(&mut history, &[], NOW);
+        history.block_failed("one", NOW).unwrap();
+        history.check_blocks(&[], &[], NOW + 1).unwrap();
+        for now in [NOW + 2, NOW + 3] {
+            let facts = look(&mut history, &[], now);
+            assert_eq!((facts.since, facts.failed), (Some(NOW + 2), None));
+        }
     }
 
     #[test]

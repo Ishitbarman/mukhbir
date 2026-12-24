@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RuleFacts } from "./RuleFacts";
 import type { Source } from "./source";
 import type { BlockedApp, BlockedApps, LiveView } from "./types";
@@ -16,17 +16,19 @@ export function BlockedView({ source, search, latest }: Props) {
   const [problem, setProblem] = useState<string>(); // Of the last undo.
   const [asking, setAsking] = useState<string>(); // The rule that Windows is asking about.
 
-  const load = useCallback(
-    () =>
-      source.blockedApps().then(
-        (next) => {
-          setData(next);
-          setReadProblem(undefined);
-        },
-        (error: unknown) => setReadProblem(String(error)),
-      ),
-    [source],
-  );
+  const newest = useRef(0);
+  const load = useCallback(() => {
+    // An answer from before an undo must not bring the app back.
+    const mine = ++newest.current;
+    return source.blockedApps().then(
+      (next) => {
+        if (mine !== newest.current) return;
+        setData(next);
+        setReadProblem(undefined);
+      },
+      (error: unknown) => mine === newest.current && setReadProblem(String(error)),
+    );
+  }, [source]);
   useEffect(() => void load(), [load, latest]);
 
   const undo = (id: string) => {
@@ -85,6 +87,7 @@ export function BlockedView({ source, search, latest }: Props) {
         <ul>
           <li>It blocks one program file. A copy, or a new version in another folder, isn't blocked.</li>
           <li>A blocked app can still ask another program, such as your browser, to go online for it.</li>
+          <li>Other devices can still connect to a blocked app, if your firewall allows that.</li>
           <li>Programs on this computer can still talk to each other.</li>
           <li>Another security program with its own firewall can get in the way. Mukhbir tells you if it notices.</li>
         </ul>

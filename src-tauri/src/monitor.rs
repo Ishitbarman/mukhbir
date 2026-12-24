@@ -114,6 +114,8 @@ impl Monitor {
 
     /// Returns the notifications to show.
     fn check(&self, capture: &mut dyn Capture, locations: &Locations, now: i64) -> Vec<Notice> {
+        // So that a slow answer from Windows holds up nothing else. It's remembered for later.
+        let _ = self.blocks.seen(READ_RULES_EVERY);
         // Held for the whole look. Otherwise "Delete everything" could finish in the middle, and
         // we would then save a connection from before it.
         let mut history = lock(&self.history);
@@ -223,11 +225,11 @@ impl Monitor {
     }
 
     pub fn blocked_apps(&self) -> Result<BlockedApps, String> {
+        let seen = self.blocks.seen(READ_RULES_SOON)?;
         // In the same order as the recording thread, so that they can't wait for each other.
         let history = lock(&self.history);
         let latest = lock(&self.latest);
         let observed = latest.as_ref().map_or(&[][..], |latest| &latest.observed);
-        let seen = self.blocks.seen(READ_RULES_SOON)?;
         let facts = history.as_ref().ok().and_then(|history| {
             let active = blocks::active(&seen.rules);
             history.check_blocks(&active, observed, now_ms()).ok()

@@ -62,8 +62,12 @@ impl Firewall for WindowsFirewall {
 /// else, you could say yes to a program that isn't ours.
 fn installed_helper() -> Option<PathBuf> {
     let helper = std::env::current_exe().ok()?.with_file_name(HELPER);
-    let is_safe = helper.starts_with(program_files()?) && helper.is_file();
-    is_safe.then_some(helper)
+    // The real places, because a path can have short names or lead through a link. The helper is
+    // then started from its real place too, so changing a link afterwards does nothing.
+    let helper = helper.canonicalize().ok()?;
+    let is_safe = helper.starts_with(program_files()?.canonicalize().ok()?) && helper.is_file();
+    let plain = helper.to_str()?.strip_prefix(r"\\?\")?;
+    is_safe.then(|| PathBuf::from(plain))
 }
 
 /// Asks Windows, because another program could have changed the environment variable.

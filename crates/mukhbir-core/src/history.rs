@@ -79,6 +79,8 @@ struct OpenRow {
     process: Known,
     /// Open at the first look. Its app counts as known, even if we learn its name later.
     baseline: bool,
+    /// Stays true when the app stops listening while the connection is still open.
+    is_incoming: bool,
 }
 
 /// How much we know about the process behind a connection.
@@ -202,6 +204,7 @@ impl History {
                     last_seen: now,
                     process: Known::of(None),
                     baseline,
+                    is_incoming: false,
                 },
             };
             let look = Look {
@@ -215,6 +218,7 @@ impl History {
                 row.process = known;
             }
             row.last_seen = now;
+            row.is_incoming |= item.is_incoming;
             open.insert(ends, row);
         }
         if save_open {
@@ -380,6 +384,7 @@ fn still_open(database: &Connection) -> Result<HashMap<Ends, OpenRow>, HistoryEr
             process: Known::new(row.get(6)?, script_status.as_deref()),
             // NULL before alerts have begun. The next look is then the first one.
             baseline: row.get::<_, Option<bool>>(8)?.unwrap_or(true),
+            is_incoming: false,
         };
         Ok((ends, open))
     })?;
