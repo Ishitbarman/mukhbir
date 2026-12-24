@@ -247,12 +247,15 @@ impl Recording {
             let creator = process.creator_pid.and_then(find);
             let is_ours = |index: &usize| before[*index].is_recorded;
             let is_hidden = |index: usize| before[index].is_hidden;
-            process.parent_differs = creator.is_some() && creator != parent;
+            process.parent_differs = process
+                .creator_pid
+                .is_some_and(|pid| pid != process.parent_pid);
             // Whoever really made it counts first. It can't hide by naming another parent.
             let under = creator.filter(is_ours).or(parent.filter(is_ours));
             process.is_recorded = self.roots.contains(&process.id) || under.is_some();
             process.under = under;
-            process.is_hidden |= parent.is_some_and(is_hidden);
+            // Naming our own test as the parent mustn't hide anything either.
+            process.is_hidden |= creator.or(parent).is_some_and(is_hidden);
         }
     }
 
@@ -391,6 +394,13 @@ impl Linked {
     }
 
     /// Every domain, address and network owner in it, to ask the history about.
+    #[cfg(test)]
+    pub(crate) fn set_network(&mut self, asn: u32) {
+        for contact in &mut self.contacts {
+            contact.location.asn = Some(asn);
+        }
+    }
+
     pub fn places(&self) -> impl Iterator<Item = (Option<&str>, IpAddr, Option<u32>)> {
         self.contacts.iter().map(|contact| {
             let domain = contact.domain.as_ref().filter(|domain| domain.is_sure);

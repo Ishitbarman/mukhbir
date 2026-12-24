@@ -104,7 +104,7 @@ fn without_home(text: &str, home: Option<&str>) -> String {
     while let Some(first) = rest.chars().next() {
         let after = rest.get(home.len()..).filter(|after| {
             let is_same = rest[..home.len()].to_lowercase() == home.to_lowercase();
-            is_same && !after.starts_with(|next: char| next.is_alphanumeric())
+            is_same && !after.starts_with(|c: char| c.is_alphanumeric() || "-_.".contains(c))
         });
         if let Some(after) = after {
             result.push('~');
@@ -195,6 +195,8 @@ mod tests {
             without_home("é C:\\Homes\\Sam", Some(r"C:\Homes\Sam\")),
             "é ~"
         );
+        let sibling = r"C:\Homes\Sam-backup\a";
+        assert_eq!(without_home(sibling, Some(r"C:\Homes\Sam")), sibling);
         assert_eq!(without_home(r"C:\a", Some(r"C:\")), r"C:\a");
     }
 

@@ -26,12 +26,14 @@ impl History {
         let (started, stopped) = (report.started, report.stopped);
         for (domain, ip, asn) in linked.places() {
             see(&transaction, "ip", &ip.to_string(), stopped)?;
-            let Some(domain) = domain else { continue };
-            see(&transaction, "domain", domain, stopped)?;
+            if let Some(domain) = domain {
+                see(&transaction, "domain", domain, stopped)?;
+            }
+            // Without a name, only the network is remembered.
             if let Some(asn) = asn {
                 transaction
                     .prepare_cached("INSERT OR IGNORE INTO domain_networks VALUES (?1, ?2, ?3)")?
-                    .execute(params![domain, asn, stopped])?;
+                    .execute(params![domain.unwrap_or_default(), asn, stopped])?;
             }
         }
         let text = serde_json::to_string(&report).expect("a report always converts to JSON");
@@ -217,6 +219,20 @@ mod tests {
             &mut history,
             &recorded(NOW + 12000, None, "192.0.2.1")
         ));
+    }
+
+    #[test]
+    fn a_network_is_remembered_without_a_name() {
+        let (_folder, mut history) = new_history();
+        let mut save = |started, ip| {
+            let mut linked = recorded(started, None, ip);
+            linked.set_network(1);
+            let (_, report) = history.save_recording(&linked).unwrap();
+            assert!(report.servers[0].is_new);
+            report.servers[0].note.clone()
+        };
+        assert_eq!(save(NOW, "192.0.2.1"), None);
+        assert!(save(NOW + 5000, "192.0.2.2").unwrap().contains("network"));
     }
 
     #[test]

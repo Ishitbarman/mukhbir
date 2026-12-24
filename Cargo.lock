@@ -2009,6 +2009,7 @@ dependencies = [
  "mukhbir-firewall",
  "mukhbir-ipc",
  "mukhbir-platform",
+ "rusqlite",
  "serde",
  "serde_json",
  "tauri",

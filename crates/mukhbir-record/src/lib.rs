@@ -8,7 +8,7 @@
 mod windows;
 
 #[cfg(windows)]
-pub use windows::{OrderSender, Pipes, Receiver, clean_up, record};
+pub use windows::{OrderSender, Pipes, Receiver, clean_up, is_on_a_local_drive, record};
 
 /// Makes the names of the pipes impossible to guess.
 #[derive(Clone, Debug, Eq, PartialEq)]

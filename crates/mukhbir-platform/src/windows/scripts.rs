@@ -6,13 +6,12 @@
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::{Path, PathBuf};
 
 use mukhbir_core::{Script, ScriptHost, script_argument};
+use mukhbir_record::is_on_a_local_drive;
 use serde::Deserialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-use windows::core::HSTRING;
 
 const MAX_PACKAGE_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_FOLDERS_UP: usize = 8;
@@ -110,25 +109,6 @@ fn link_target(link: &Path, target: &Path) -> Option<PathBuf> {
         _ => target,
     };
     std::path::absolute(link.parent()?.join(target)).ok()
-}
-
-/// Must be checked before touching the path. Just looking at `\\server\share\a.js` would make
-/// Mukhbir itself connect to that server and sign in to it.
-fn is_on_a_local_drive(path: &Path) -> bool {
-    const REMOVABLE: u32 = 2;
-    const FIXED: u32 = 3;
-    const RAM_DISK: u32 = 6;
-    let mut parts = path.components();
-    let Some(Component::Prefix(prefix)) = parts.next() else {
-        return false;
-    };
-    let (Prefix::Disk(letter), Some(Component::RootDir)) = (prefix.kind(), parts.next()) else {
-        return false;
-    };
-    let drive = HSTRING::from(format!("{}:\\", char::from(letter)));
-    // SAFETY: `drive` is zero-terminated text that outlives the call.
-    let kind = unsafe { GetDriveTypeW(&drive) };
-    matches!(kind, REMOVABLE | FIXED | RAM_DISK)
 }
 
 #[derive(Deserialize)]

@@ -6,6 +6,7 @@ use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
@@ -17,6 +18,8 @@ const MAX_PATH_LENGTH: usize = 32_768;
 pub fn running() -> Result<Vec<Running>> {
     // SAFETY: the call takes no pointers. `Owned` closes the new handle when we're done.
     let list = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?) };
+    // SAFETY: the call takes no pointers.
+    let listed = unsafe { GetSystemTimePreciseAsFileTime() };
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
@@ -27,7 +30,8 @@ pub fn running() -> Result<Vec<Running>> {
     while next.is_ok() {
         let pid = entry.th32ProcessID;
         let name = until_zero(&entry.szExeFile);
-        let process = open(pid);
+        // One that began after the list was made only has the same ID.
+        let process = open(pid).filter(|p| created(**p).is_some_and(|at| at <= ticks(listed)));
         found.push(Running {
             pid,
             // 0 for the few that even an admin can't look at. They never start others.
@@ -58,7 +62,11 @@ pub fn created(process: HANDLE) -> Option<i64> {
     let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
     // SAFETY: the handle is open, and all four times are writable.
     unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) }.ok()?;
-    Some(i64::from(created.dwHighDateTime) << 32 | i64::from(created.dwLowDateTime))
+    Some(ticks(created))
+}
+
+fn ticks(time: FILETIME) -> i64 {
+    i64::from(time.dwHighDateTime) << 32 | i64::from(time.dwLowDateTime)
 }
 
 pub fn path(process: HANDLE) -> Option<String> {

@@ -78,7 +78,7 @@ impl<H: Handler> Session<H> {
     fn read(&mut self) -> Result<(), String> {
         let mut file = EVENT_TRACE_LOGFILEW {
             LoggerName: PWSTR(self.name.as_mut_ptr()),
-            // `stop` waits for the reading thread, so the handler outlives every callback.
+            // The reading thread keeps the handler alive.
             Context: Arc::as_ptr(&self.handler) as *mut c_void,
             ..Default::default()
         };
@@ -93,7 +93,9 @@ impl<H: Handler> Session<H> {
                 windows::core::Error::from_thread()
             ));
         }
+        let handler = self.handler.clone();
         let thread = std::thread::spawn(move || {
+            let _keep = handler; // Every callback happens during `ProcessTrace`.
             // SAFETY: the handle is open until `stop` has joined this thread.
             unsafe { ProcessTrace(&[trace], None, None) }
         });

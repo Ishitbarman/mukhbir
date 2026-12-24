@@ -159,7 +159,7 @@ export interface BlockedApps {
 }
 
 export interface RecordingStatus {
-  state: "idle" | "starting" | "recording" | "finishing";
+  state: "idle" | "starting" | "recording" | "finishing" | "unsaved";
   since: number | null;
   /** It stopped by itself, so something went wrong. */
   hasEnded: boolean;

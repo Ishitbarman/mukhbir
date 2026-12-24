@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::io::{BufReader, Error, ErrorKind, Read, Result, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::time::{Duration, Instant};
 
 use mukhbir_ipc::Message;
@@ -23,8 +23,8 @@ use windows::Win32::Security::{
     TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
-    SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_NONE, GetDriveTypeW, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
@@ -202,10 +202,29 @@ fn open(name: &HSTRING, access: u32, app: &Path) -> Result<File> {
     unsafe { GetNamedPipeServerProcessId(handle(&pipe), &mut server) }?;
     let program = processes::open(server).and_then(|process| processes::path(*process));
     let program = program.map(PathBuf::from).ok_or(ErrorKind::NotFound)?;
-    if program.canonicalize()? != app.canonicalize()? {
+    if !is_on_a_local_drive(&program) || program.canonicalize()? != app.canonicalize()? {
         return Err(wrong("the pipe belongs to another program"));
     }
     Ok(pipe)
+}
+
+/// Must be checked before touching the path. Just looking at `\\server\share\a.js` would make
+/// us connect to that server and sign in to it.
+pub fn is_on_a_local_drive(path: &Path) -> bool {
+    const REMOVABLE: u32 = 2;
+    const FIXED: u32 = 3;
+    const RAM_DISK: u32 = 6;
+    let mut parts = path.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter), Some(Component::RootDir)) = (prefix.kind(), parts.next()) else {
+        return false;
+    };
+    let drive = HSTRING::from(format!("{}:\\", char::from(letter)));
+    // SAFETY: `drive` is zero-terminated text that outlives the call.
+    let kind = unsafe { GetDriveTypeW(&drive) };
+    matches!(kind, REMOVABLE | FIXED | RAM_DISK)
 }
 
 fn handle(pipe: &File) -> HANDLE {
@@ -288,6 +307,19 @@ mod tests {
         assert!(receiver.receive().is_err());
         drop(our_orders);
         assert_eq!(their_orders.receive(), None);
+    }
+
+    #[test]
+    fn network_paths_are_never_opened() {
+        for path in [
+            r"\\server\share\a.exe",
+            r"\\?\UNC\server\share\a.exe",
+            r"C:a.exe",
+            "a.exe",
+        ] {
+            assert!(!is_on_a_local_drive(Path::new(path)), "{path}");
+        }
+        assert!(is_on_a_local_drive(&std::env::current_exe().unwrap()));
     }
 
     #[test]

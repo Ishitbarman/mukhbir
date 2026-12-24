@@ -22,6 +22,7 @@ tauri-plugin-single-instance = "2.5.5"
 
 [dev-dependencies]
 mukhbir-ipc.workspace = true
+rusqlite.workspace = true
 serde_json.workspace = true
 mukhbir-platform = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

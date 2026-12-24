@@ -444,3 +444,23 @@ fn hidden_characters_in_names_are_shown() {
     assert!(report.processes[2].title.contains("[U+202E]"));
     assert!(report.servers[0].name.contains("[U+202E]"));
 }
+
+#[test]
+fn naming_mukhbirs_own_test_as_the_parent_does_not_hide_a_process() {
+    let mut recording = recording(vec![
+        started(70, 90, 5, "mukhbir.exe"),
+        made_by(20, 30, 300, 70, "sneaky.exe"),
+        connected(310, 30, OTHER),
+    ]);
+    recording.hidden = vec![(70, 90)];
+    let report = report(recording);
+    assert_eq!(titles(&report)[2], (2, "sneaky.exe"));
+    assert!(report.processes[2].parent_differs);
+    assert_eq!(report.servers.len(), 1);
+}
+
+#[test]
+fn a_false_parent_is_pointed_out_even_if_the_real_one_is_unknown() {
+    let sneaky = made_by(99, 30, 300, 20, "sneaky.exe");
+    assert!(report(recording(vec![sneaky])).processes[2].parent_differs);
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReportView } from "./ReportView";
 import type { Source } from "./source";
 import type { LiveView, RecordingStatus, Report, SavedRecording } from "./types";
@@ -9,6 +9,23 @@ interface Props {
   latest: LiveView | undefined;
 }
 
+/** Reads something again and again. A slow old answer never replaces a newer one. */
+function useNewest<T>(read: () => Promise<T>, show: (answer: T) => void, fail: (error: unknown) => void) {
+  const newest = useRef(0);
+  const handlers = useRef({ show, fail });
+  useEffect(() => {
+    handlers.current = { show, fail };
+  });
+  return useCallback(() => {
+    const own = ++newest.current;
+    const ifNewest = (action: () => void) => own === newest.current && action();
+    return read().then(
+      (answer) => ifNewest(() => handlers.current.show(answer)),
+      (error: unknown) => ifNewest(() => handlers.current.fail(error)),
+    );
+  }, [read]);
+}
+
 export function RecordView({ source, latest }: Props) {
   const [status, setStatus] = useState<RecordingStatus>();
   const [saved, setSaved] = useState<SavedRecording[]>([]);
@@ -17,14 +34,9 @@ export function RecordView({ source, latest }: Props) {
   const [problem, setProblem] = useState<string>();
   const [isBusy, setIsBusy] = useState(false); // From a click until its answer.
 
-  const readStatus = useCallback(
-    () => source.recordingStatus().then(setStatus, (error: unknown) => setProblem(String(error))),
-    [source],
-  );
-  const readSaved = useCallback(
-    () => source.recordings().then(setSaved, (error: unknown) => setProblem(String(error))),
-    [source],
-  );
+  const showProblem = (error: unknown) => setProblem(String(error));
+  const readStatus = useNewest(source.recordingStatus, setStatus, showProblem);
+  const readSaved = useNewest(source.recordings, setSaved, showProblem);
   useEffect(() => void readStatus(), [readStatus, latest]);
   useEffect(() => void readSaved(), [readSaved]);
 
@@ -65,7 +77,18 @@ export function RecordView({ source, latest }: Props) {
           It didn't work: {problem}.
         </p>
       )}
-      {state === "idle" && !open && (
+      {state === "unsaved" && (
+        <section>
+          <p className="warning">
+            The last recording couldn't be saved. Free some disk space and try again. Starting a new recording throws it
+            away.
+          </p>
+          <button type="button" disabled={isBusy} onClick={stop}>
+            Try saving again
+          </button>
+        </section>
+      )}
+      {(state === "idle" || state === "unsaved") && !open && (
         <section>
           <p>
             Mukhbir opens a terminal for you and records everything you install in it: which programs run, and which
@@ -121,7 +144,7 @@ export function RecordView({ source, latest }: Props) {
           <ul>
             {saved.map(({ id, started }) => (
               <li key={id}>
-                <button type="button" className="plain" onClick={() => show(id)}>
+                <button type="button" className="plain" disabled={isBusy} onClick={() => show(id)}>
                   {new Date(started).toLocaleString()}
                 </button>
               </li>

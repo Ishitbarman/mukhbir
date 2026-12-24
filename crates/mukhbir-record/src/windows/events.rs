@@ -74,6 +74,9 @@ impl Handler for Collector {
             return;
         };
         let time = header.TimeStamp;
+        if let EventKind::Started { process, .. } = &kind {
+            self.forget(process.pid);
+        }
         if let EventKind::SentUdp { pid, to } = &kind
             && self.is_repeat((*pid, *to), time)
         {
@@ -86,6 +89,13 @@ impl Handler for Collector {
 }
 
 impl Collector {
+    /// Windows can give the ID of a process that ended to a new one.
+    fn forget(&self, pid: u32) {
+        if let Ok(mut before) = self.sent_udp.lock() {
+            before.retain(|(sender, _), _| *sender != pid);
+        }
+    }
+
     fn is_repeat(&self, sent: (u32, SocketAddr), time: i64) -> bool {
         let Ok(mut before) = self.sent_udp.lock() else {
             return false;
@@ -195,6 +205,24 @@ fn property(record: &EVENT_RECORD, name: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_process_with_an_old_id_is_no_repeat() {
+        let collector = Collector {
+            events: std::sync::mpsc::sync_channel(1).0,
+            drives: Drives::read(),
+            unreadable: 0.into(),
+            dropped: 0.into(),
+            received: 0.into(),
+            sent_udp: Default::default(),
+        };
+        let to = "192.0.2.1:443".parse().unwrap();
+        assert!(!collector.is_repeat((10, to), 1));
+        assert!(collector.is_repeat((10, to), 2));
+        assert!(!collector.is_repeat((10, to), REPEAT + 1));
+        collector.forget(10);
+        assert!(!collector.is_repeat((10, to), REPEAT + 2));
+    }
 
     #[test]
     fn finds_the_addresses_among_the_answers() {

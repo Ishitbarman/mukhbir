@@ -14,7 +14,7 @@ use windows::core::{Owned, w};
 
 use self::events::{Collector, SOURCES};
 use self::pipe::Sender;
-pub use self::pipe::{OrderSender, Pipes, Receiver};
+pub use self::pipe::{OrderSender, Pipes, Receiver, is_on_a_local_drive};
 use self::processes::Drives;
 use self::session::Session;
 use crate::{Channel, Order};

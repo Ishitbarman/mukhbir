@@ -59,7 +59,7 @@ export function ReportView({ source, id, report, onClose }: Props) {
           </li>
         ))}
       </ul>
-      <Export source={source} id={id} />
+      <Export key={id} source={source} id={id} />
     </article>
   );
 }

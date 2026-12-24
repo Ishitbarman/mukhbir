@@ -833,7 +833,7 @@ test("records an install and shows its report", async () => {
   click("Stop");
   await wait(0);
   const shown = within(screen.getByRole("article"));
-  expect(shown.getByRole("heading", { name: /example\.com/ }).textContent).toContain("New");
+  expect(shown.getByRole("heading", { name: /^example\.com/ }).textContent).toContain("New");
   expect(shown.getByText("Contacted by node: demo")).toBeTruthy();
   expect(shown.getByText(/Browser\.exe/)).toBeTruthy();
   expect(shown.queryByText("INCOMPLETE")).toBeNull();
@@ -898,4 +898,54 @@ test("shows the exact text before saving it", async () => {
   await wait(0);
   expect(sent).toHaveBeenLastCalledWith("export_recording", { id: 3 });
   expect(screen.getByText(/Saved as/)).toBeTruthy();
+});
+
+test("another report never shows the old one's text", async () => {
+  saved = [{ id: 3, started: 0, stopped: 1 }];
+  recording = { ...recording, state: "recording", since: 0 };
+  sent.mockImplementation((command) => {
+    if (command === "recording") return Promise.resolve(report());
+    if (command === "recording_text") return Promise.resolve("the old text");
+    return Promise.resolve({ id: 4, report: report() });
+  });
+  await openRecord();
+  fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: new Date(0).toLocaleString() }));
+  await wait(0);
+  click("Show what would be saved");
+  await wait(0);
+  expect(screen.getByText("the old text")).toBeTruthy();
+  click("Stop");
+  await wait(0);
+  expect(screen.queryByText("the old text")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save in Downloads" })).toBeNull();
+});
+
+test("a slow old answer does not replace a newer one", async () => {
+  live.mockImplementation(() => Promise.resolve(view([row()])));
+  recording = { ...recording, state: "recording", since: 0 };
+  await openRecord();
+  let answerLate: ((late: RecordingStatus) => void) | undefined;
+  const usual = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command !== "recording_status") return usual(command, args);
+    vi.mocked(invoke).mockImplementation(usual);
+    return new Promise((resolve) => (answerLate = resolve as (late: RecordingStatus) => void));
+  });
+  await wait(1000);
+  recording = { ...recording, state: "idle", since: null };
+  await wait(1000);
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  answerLate!({ ...recording, state: "recording", since: 0 });
+  await wait(0);
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+test("a recording that couldn't be saved can be saved again", async () => {
+  recording = { ...recording, state: "unsaved" };
+  sent.mockResolvedValue({ id: 4, report: report() });
+  await openRecord();
+  click("Try saving again");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("stop_recording", undefined);
+  expect(screen.getByRole("article")).toBeTruthy();
 });

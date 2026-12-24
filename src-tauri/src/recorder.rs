@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mukhbir_core::{Locations, Report, SavedRecording};
+use mukhbir_core::{Linked, Locations, Report, SavedRecording};
 use mukhbir_platform::{LiveRecording, Recorder};
 use serde::Serialize;
 
@@ -19,6 +19,8 @@ enum State {
         since: i64,
     },
     Finishing,
+    /// It couldn't be saved, for example because the disk is full. `stop` tries again.
+    Unsaved(Box<Linked>),
 }
 
 /// What the window shows.
@@ -66,6 +68,7 @@ impl Recordings {
             State::Starting => ("starting", None, false),
             State::Recording { live, since } => ("recording", Some(*since), live.has_ended()),
             State::Finishing => ("finishing", None, false),
+            State::Unsaved(_) => ("unsaved", None, false),
         };
         Status {
             state,
@@ -87,7 +90,8 @@ impl Recordings {
         let also = also_row.map(|row| self.monitor.program(row)).transpose()?;
         {
             let mut state = lock(&self.state);
-            if !matches!(*state, State::Idle) {
+            // The window says that starting again throws an unsaved recording away.
+            if !matches!(*state, State::Idle | State::Unsaved(_)) {
                 return Err("Mukhbir is already recording".into());
             }
             *state = State::Starting;
@@ -112,32 +116,41 @@ impl Recordings {
 
     /// Takes a few seconds, because some events come late.
     pub fn stop(&self) -> Result<Finished, String> {
-        let live = {
+        let before = {
             let mut state = lock(&self.state);
-            match std::mem::replace(&mut *state, State::Finishing) {
-                State::Recording { live, .. } => live,
-                other => {
-                    *state = other;
-                    return Err("Mukhbir isn't recording".into());
-                }
+            if !matches!(*state, State::Recording { .. } | State::Unsaved(_)) {
+                return Err("Mukhbir isn't recording".into());
             }
+            std::mem::replace(&mut *state, State::Finishing)
         };
-        let finished = live.stop().map_err(|error| error.to_string());
-        let saved = finished.and_then(|recording| {
-            self.monitor
-                .save_recording(&recording.link(&self.locations))
-        });
-        *lock(&self.state) = State::Idle;
-        saved.map(|(id, report)| Finished { id, report })
+        let linked = match before {
+            State::Recording { live, .. } => live
+                .stop()
+                .map(|recording| Box::new(recording.link(&self.locations)))
+                .map_err(|error| error.to_string()),
+            State::Unsaved(linked) => Ok(linked),
+            _ => Err("Mukhbir isn't recording".into()),
+        };
+        let (state, result) = match linked {
+            Err(error) => (State::Idle, Err(error)),
+            Ok(linked) => match self.monitor.save_recording(&linked) {
+                Ok((id, report)) => (State::Idle, Ok(Finished { id, report })),
+                Err(error) => (State::Unsaved(linked), Err(error)),
+            },
+        };
+        *lock(&self.state) = state;
+        result
     }
 
     /// What was recorded before would come back when the recording is saved.
     pub fn delete_everything(&self) -> Result<(), String> {
-        let state = lock(&self.state);
-        if !matches!(*state, State::Idle) {
+        let mut state = lock(&self.state);
+        if !matches!(*state, State::Idle | State::Unsaved(_)) {
             return Err("stop the recording first".into());
         }
-        self.monitor.delete_everything()
+        self.monitor.delete_everything()?;
+        *state = State::Idle;
+        Ok(())
     }
 
     pub fn list(&self) -> Result<Vec<SavedRecording>, String> {
@@ -171,11 +184,19 @@ impl Recordings {
                 .write(true)
                 .create_new(true)
                 .open(&path);
-            match file.and_then(|mut file| file.write_all(text.as_bytes())) {
-                Ok(()) => return Ok(path),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            let mut file = match file {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.to_string()),
+            };
+            let written = file.write_all(text.as_bytes());
+            drop(file);
+            if let Err(error) = written {
+                // Half a report would look like a whole one.
+                let _ = std::fs::remove_file(&path);
+                return Err(error.to_string());
             }
+            return Ok(path);
         }
         Err("there are too many copies of it already".into())
     }
@@ -301,6 +322,42 @@ mod tests {
 
         recordings.delete_everything().unwrap();
         assert!(recordings.report(finished.id).is_err());
+    }
+
+    /// Saving fails until the monitor has said "there is space".
+    fn with_a_full_disk() -> (tempfile::TempDir, Recordings) {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("history.db");
+        drop(mukhbir_core::History::open(&file).unwrap());
+        let trigger = "CREATE TRIGGER full BEFORE INSERT ON recordings
+                       WHEN NOT EXISTS (SELECT 1 FROM settings WHERE key = 'there is space')
+                       BEGIN SELECT RAISE(ABORT, 'the disk is full'); END";
+        let database = rusqlite::Connection::open(&file).unwrap();
+        database.execute_batch(trigger).unwrap();
+        drop(database);
+        let (monitor, _) = Monitor::new(file, Box::new(FakeFirewall::default()));
+        let recorder = Box::new(FakeRecorder::default());
+        let recordings = Recordings::new(recorder, Arc::new(monitor), Default::default());
+        recordings.start(None, 0).unwrap();
+        assert!(recordings.stop().unwrap_err().contains("disk is full"));
+        assert_eq!(recordings.status().state, "unsaved");
+        (folder, recordings)
+    }
+
+    #[test]
+    fn a_recording_that_could_not_be_saved_is_kept() {
+        let (_folder, recordings) = with_a_full_disk();
+        assert!(recordings.stop().is_err(), "it stays until it's saved");
+        assert!(recordings.monitor.first_time("there is space"));
+        assert_eq!(recordings.stop().unwrap().report.servers.len(), 1);
+        assert_eq!(recordings.status().state, "idle");
+    }
+
+    #[test]
+    fn an_unsaved_recording_can_be_deleted() {
+        let (_folder, recordings) = with_a_full_disk();
+        recordings.delete_everything().unwrap();
+        assert_eq!(recordings.status().state, "idle");
     }
 
     #[test]
