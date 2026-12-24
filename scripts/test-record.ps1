@@ -16,12 +16,15 @@ try {
     $env:npm_config_cache = "$work/cache"
     Push-Location tests/fixtures/install-watch
     npm.cmd pack --silent --pack-destination $work
+    if ($LASTEXITCODE) { throw 'npm pack failed.' }
     Pop-Location
     Push-Location "$work/project"
     # npm runs an install script only after you approve it.
     '{"name":"record","private":true}' | Set-Content package.json
     npm.cmd install --no-audit --no-fund "$work/mukhbir-test-package-1.0.0.tgz" is-number
+    if ($LASTEXITCODE) { throw 'npm install failed.' }
     npm.cmd approve-scripts mukhbir-test-package
+    if ($LASTEXITCODE) { throw 'npm approve-scripts failed.' }
     Pop-Location
     Remove-Item -Recurse -Force "$work/cache"
     & "$app/mukhbir.exe"

@@ -525,3 +525,15 @@ fn a_name_with_an_unused_second_answer_was_still_contacted() {
     assert_eq!(report.servers[0].name, "example.com");
     assert!(report.processes[1].only_looked_up.is_empty());
 }
+
+#[test]
+fn its_own_later_lookup_makes_a_likely_name_sure() {
+    let report = report(recording(vec![
+        resolved(205, 6, "example.com", "192.0.2.1"),
+        connected(210, 20, REGISTRY),
+        resolved(220, 20, "example.com", "192.0.2.1"),
+        connected(230, 20, REGISTRY),
+    ]));
+    assert_eq!(report.servers.len(), 1);
+    assert_eq!(report.servers[0].domain_source.as_deref(), Some("dns"));
+}

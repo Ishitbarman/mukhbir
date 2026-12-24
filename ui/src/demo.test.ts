@@ -100,4 +100,5 @@ test("a demo recording is made up, and is deleted with everything else", async (
   await expect(demo.exportRecording(id)).rejects.toThrow("no files");
   await demo.deleteEverything();
   expect(await demo.recordings()).toEqual([]);
+  await expect(demo.recordingText(id)).rejects.toThrow("gone");
 });

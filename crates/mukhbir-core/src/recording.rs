@@ -317,8 +317,8 @@ impl Recording {
     }
 
     fn contacts(&self, processes: &[Process], locations: &Locations) -> Vec<Contact> {
-        let mut seen = HashSet::new();
-        let mut contacts = Vec::new();
+        let mut seen: HashMap<_, usize> = HashMap::new();
+        let mut contacts: Vec<Contact> = Vec::new();
         for event in &self.events {
             let (EventKind::Connected { pid, to } | EventKind::SentUdp { pid, to }) = &event.kind
             else {
@@ -332,14 +332,20 @@ impl Recording {
             }
             let domain = domain(processes, process, to.ip(), event.time);
             let name = domain.as_ref().map(|domain| domain.name.clone());
-            if seen.insert((process, to, name)) {
-                contacts.push(Contact {
-                    process,
-                    to,
-                    location: locations.find(to.ip()),
-                    domain,
-                });
+            if let Some(&index) = seen.get(&(process, to, name.clone())) {
+                // The process may have looked the name up itself since then.
+                if domain.as_ref().is_some_and(|domain| domain.is_sure) {
+                    contacts[index].domain = domain;
+                }
+                continue;
             }
+            seen.insert((process, to, name), contacts.len());
+            contacts.push(Contact {
+                process,
+                to,
+                location: locations.find(to.ip()),
+                domain,
+            });
         }
         contacts
     }

@@ -69,7 +69,7 @@ Start-Program $uninstall '/S'
 Wait-Until 'uninstalling works while a scanner has the files open' { -not (Test-Path $key) -and (Get-Rules) -eq 0 }
 Assert 'uninstalling left the scanner alone' (-not $scanner.HasExited)
 Stop-Process $scanner
-Wait-Until 'its files are gone' { -not (Test-Path "$folder/mukhbir.exe") -and -not (Test-Path $helper) }
+Wait-Until 'its files are gone' { -not (Test-Path "$folder/mukhbir.exe") -and -not (Test-Path $helper) -and -not (Test-Path $uninstall) }
 
 # Mukhbir itself is still closed, so that its file can be replaced.
 Start-Program $setup '/S'

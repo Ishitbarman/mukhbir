@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -55,6 +55,7 @@ pub struct LiveRecording {
     collecting: JoinHandle<Recording>,
     /// The helper has gone, or has sent everything.
     has_ended: Arc<AtomicBool>,
+    give_up: Arc<AtomicBool>,
 }
 
 fn wait(messages: &Receiver<Message>, until: Instant) -> Result<Message, RecordError> {
@@ -135,8 +136,10 @@ pub fn begin(
 
     let has_ended = Arc::new(AtomicBool::new(false));
     let ended = has_ended.clone();
+    let give_up = Arc::new(AtomicBool::new(false));
+    let gave_up = give_up.clone();
     let collecting = std::thread::spawn(move || {
-        let recording = collect(recording, terminal, &messages, &computer);
+        let recording = collect(recording, terminal, &messages, &computer, &gave_up);
         ended.store(true, Relaxed);
         recording
     });
@@ -144,6 +147,7 @@ pub fn begin(
         order,
         collecting,
         has_ended,
+        give_up,
     })
 }
 
@@ -152,6 +156,7 @@ fn collect(
     terminal: ProcessId,
     messages: &Receiver<Message>,
     computer: &impl Computer,
+    give_up: &AtomicBool,
 ) -> Recording {
     let mut details: HashMap<_, _> = computer.details(&recording.snapshot).into_iter().collect();
     let mut dropped = 0;
@@ -160,7 +165,12 @@ fn collect(
         ended_early: true,
         ..Default::default()
     };
-    while let Ok(message) = messages.recv() {
+    while !give_up.load(Relaxed) {
+        let message = match messages.recv_timeout(Duration::from_millis(100)) {
+            Ok(message) => message,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         match message {
             Message::Event(event) if recording.events.len() < MAX_EVENTS => {
                 if let EventKind::Started { process, .. } = &event.kind {
@@ -193,12 +203,19 @@ impl LiveRecording {
     }
 
     /// Takes a few seconds, because some events come late.
-    pub fn stop(mut self) -> Result<Recording, RecordError> {
+    pub fn stop(self) -> Result<Recording, RecordError> {
+        self.stop_within(PATIENCE_AT_END)
+    }
+
+    fn stop_within(mut self, patience: Duration) -> Result<Recording, RecordError> {
         // If the helper has gone, the recording says so itself.
         let _ = (self.order)(Order::Stop);
-        let until = Instant::now() + PATIENCE_AT_END;
+        let until = Instant::now() + patience;
         while !self.collecting.is_finished() {
-            if Instant::now() > until {
+            let late = Instant::now().saturating_duration_since(until);
+            // A helper that hangs must not cost us what it already sent. That's then incomplete.
+            self.give_up.store(late > Duration::ZERO, Relaxed);
+            if late > PATIENCE {
                 return Err(RecordError::NoAnswer);
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -423,6 +440,22 @@ mod tests {
             wait(&messages, Instant::now()),
             Err(RecordError::NoEvents)
         ));
+    }
+
+    #[test]
+    fn a_helper_that_hangs_does_not_cost_the_recording() {
+        let computer = FakeComputer::default();
+        let (sender, line) = helper(&computer);
+        for message in all_good() {
+            sender.send(message).unwrap();
+        }
+        let live = begin(line, computer, None).unwrap();
+        sender.send(started((20, 200))).unwrap();
+        // It stays connected, but never says that it's done.
+        let recording = live.stop_within(Duration::from_millis(300)).unwrap();
+        assert!(recording.losses.ended_early);
+        assert!(!recording.events.is_empty());
+        drop(sender);
     }
 
     #[test]

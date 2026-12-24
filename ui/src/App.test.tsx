@@ -961,3 +961,16 @@ test("a slow status still arrives", async () => {
   await wait(4000);
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start recording" }).disabled).toBe(false);
 });
+
+test("a status problem goes away when reading works again", async () => {
+  await openRecord();
+  const usual = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) =>
+    command === "recording_status" ? Promise.reject(new Error("broken")) : usual(command, args),
+  );
+  await wait(1000);
+  expect(screen.getByRole("alert").textContent).toContain("broken");
+  vi.mocked(invoke).mockImplementation(usual);
+  await wait(1000);
+  expect(screen.queryByRole("alert")).toBeNull();
+});

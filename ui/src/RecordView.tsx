@@ -37,10 +37,15 @@ export function RecordView({ source, latest }: Props) {
   const [open, setOpen] = useState<{ id: number; report: Report }>();
   const [also, setAlso] = useState(""); // The ID of one of the app's connections.
   const [problem, setProblem] = useState<string>();
+  const [statusProblem, setStatusProblem] = useState<string>(); // Goes away when reading works again.
   const [isBusy, setIsBusy] = useState(false); // From a click until its answer.
 
   const showProblem = (error: unknown) => setProblem(String(error));
-  const readStatus = useNewest(source.recordingStatus, setStatus, showProblem);
+  const showStatus = (answer: RecordingStatus) => {
+    setStatus(answer);
+    setStatusProblem(undefined);
+  };
+  const readStatus = useNewest(source.recordingStatus, showStatus, (error) => setStatusProblem(String(error)));
   const readSaved = useNewest(source.recordings, setSaved, showProblem);
   useEffect(() => {
     void readStatus();
@@ -81,9 +86,9 @@ export function RecordView({ source, latest }: Props) {
   const state = status?.state ?? "idle";
   return (
     <div className="alerts record">
-      {problem && (
+      {(problem ?? statusProblem) && (
         <p className="warning" role="alert">
-          It didn't work: {problem}.
+          It didn't work: {problem ?? statusProblem}.
         </p>
       )}
       {state === "unsaved" && (

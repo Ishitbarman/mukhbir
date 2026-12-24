@@ -353,7 +353,12 @@ export function createDemo(clock: () => number = Date.now): Source {
       const report = findReport(id);
       return report ? Promise.resolve(report) : Promise.reject(new Error("that report is gone"));
     },
-    recordingText: (id) => Promise.resolve(["Mukhbir Install Watch report (demo)", ...(findReport(id)?.summary ?? [])].join("\n")),
+    recordingText: (id) => {
+      const report = findReport(id);
+      return report
+        ? Promise.resolve(["Mukhbir Install Watch report (demo)", ...report.summary].join("\n"))
+        : Promise.reject(new Error("that report is gone"));
+    },
     exportRecording: () => Promise.reject(new Error("the demo saves no files")),
     // Demo mode must not change what Windows does.
     startWithWindows: () => Promise.resolve(null),
