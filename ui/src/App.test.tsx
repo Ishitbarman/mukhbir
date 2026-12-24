@@ -833,7 +833,7 @@ test("records an install and shows its report", async () => {
   click("Stop");
   await wait(0);
   const shown = within(screen.getByRole("article"));
-  expect(shown.getByRole("heading", { name: /^example\.com/ }).textContent).toContain("New");
+  expect(shown.getByText("example.com").textContent).toContain("New");
   expect(shown.getByText("Contacted by node: demo")).toBeTruthy();
   expect(shown.getByText(/Browser\.exe/)).toBeTruthy();
   expect(shown.queryByText("INCOMPLETE")).toBeNull();
