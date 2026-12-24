@@ -56,6 +56,7 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release/*-setup.exe
-      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "Mukhbir $GITHUB_REF_NAME" --notes-file docs/release-notes.md
+      - run: sed "s/VERSION/${GITHUB_REF_NAME#v}/g" docs/release-notes.md > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "Mukhbir $GITHUB_REF_NAME" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

@@ -20,7 +20,7 @@ It needs admin rights once, to install into Program Files. There, other programs
 
 ### Remove it
 
-Use **Settings > Apps > Installed apps** in Windows. This removes Mukhbir and every firewall rule it added. To remove your history too, tick **Delete the application data** when it asks.
+Use **Settings > Apps > Installed apps** in Windows 11, or **Settings > Apps > Apps & features** in Windows 10. This removes Mukhbir and every firewall rule it added. To remove your history too, tick **Delete the application data** when it asks.
 
 ## Privacy
 

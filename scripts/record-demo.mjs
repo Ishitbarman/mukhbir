@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+const OUTPUT = path.join(import.meta.dirname, "..", "docs", "demo.gif");
 const PORT = 9333;
 const SIZE = { width: 1100, height: 680 };
 
@@ -35,7 +36,8 @@ try {
   const waiting = new Map();
   socket.onmessage = ({ data }) => {
     const { id, result, error } = JSON.parse(data);
-    waiting.get(id)?.(error ? Promise.reject(new Error(error.message)) : result);
+    const answer = waiting.get(id);
+    if (typeof answer === "function") answer(error ? Promise.reject(new Error(error.message)) : result);
     waiting.delete(id);
   };
   let last = 0;
@@ -90,8 +92,8 @@ try {
   const lines = frames.map(({ file, seconds }) => `file '${file.replaceAll("\\", "/")}'\nduration ${seconds}`);
   writeFileSync(list, lines.join("\n"));
   const look = "fps=8,scale=880:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle";
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", look, "demo.gif"], { stdio: "inherit" });
-  console.log(`Recorded ${frames.length} pictures in demo.gif.`);
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", look, OUTPUT], { stdio: "inherit" });
+  console.log(`Recorded ${frames.length} pictures in docs/demo.gif.`);
 } finally {
   browser.kill();
 }
