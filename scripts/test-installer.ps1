@@ -47,8 +47,9 @@ Assert 'an update keeps the block' ((Get-Rules) -eq 1 -and -not (Test-Copy))
 # The uninstaller can be pointed at another folder. It must not run a program from there as admin.
 $decoy = (New-Item -ItemType Directory 'C:/mukhbir-test/decoy').FullName
 $proof = 'C:\mukhbir-test\decoy-ran.txt'
-Set-Content C:/mukhbir-test/decoy.cs "class Decoy { static void Main() { System.IO.File.WriteAllText(@`"$proof`", `"`"); } }"
-& "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /out:"$decoy/mukhbir-helper.exe" C:/mukhbir-test/decoy.cs
+Set-Content C:\mukhbir-test\decoy.cs "class Decoy { static void Main() { System.IO.File.WriteAllText(@`"$proof`", `"`"); } }"
+& "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /out:"$decoy\mukhbir-helper.exe" C:\mukhbir-test\decoy.cs
+if ($LASTEXITCODE) { throw 'The decoy did not build.' }
 Start-Program "$decoy/mukhbir-helper.exe" 'remove-all'
 Assert 'the decoy leaves proof when it runs' (Test-Path $proof)
 Remove-Item $proof
@@ -66,9 +67,12 @@ Assert 'replacing the old version keeps the block' ((Get-Rules) -eq 1)
 
 Start-Program $setup '/S'
 # This one shows its window, asks nothing, and does run the old uninstaller first.
-$old = (Get-Item $uninstall).CreationTimeUtc
+# Uninstalling deletes this registry key, and installing only adds to it. So the mark shows whether
+# the old uninstaller ran.
+$key = 'HKLM:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Mukhbir'
+Set-ItemProperty $key TestMark 'old'
 Start-Program $setup '/P'
-Assert 'the installer itself replaces the old version and keeps the block' ((Get-Rules) -eq 1 -and (Test-Path $helper) -and (Get-Item $uninstall).CreationTimeUtc -ne $old)
+Assert 'the installer itself replaces the old version and keeps the block' ((Get-Rules) -eq 1 -and (Test-Path $helper) -and (Test-Path $key) -and -not (Get-ItemProperty $key).TestMark)
 
 Start-Program $uninstall '/S'
 Wait-Until 'uninstalling removes the app' { -not (Test-Path $uninstall) }

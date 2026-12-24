@@ -1,6 +1,7 @@
 //! Turns what the operating system reported into the rows on screen.
 
 use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use serde::Serialize;
 
@@ -80,13 +81,19 @@ impl Script {
 
 /// Adds the process and location to every connection that leaves this computer.
 pub fn observe(snapshot: &Snapshot, locations: &Locations) -> Vec<Observed> {
-    // Only the port counts, because a server can hand its connections to another process.
-    let listening: HashSet<u16> = snapshot
+    // The process doesn't matter, because a server can hand its connections to another one.
+    let listening: HashSet<(IpAddr, u16)> = snapshot
         .connections
         .iter()
         .filter(|connection| connection.state == TcpState::Listen)
-        .map(|connection| connection.local.port())
+        .map(|connection| address(connection.local))
         .collect();
+    let is_incoming = |local: SocketAddr| {
+        let (ip, port) = address(local);
+        // An app that listens on "all addresses" is listed with an empty one.
+        let all = [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
+        listening.contains(&(ip, port)) || all.iter().any(|all| listening.contains(&(*all, port)))
+    };
     snapshot
         .connections
         .iter()
@@ -96,9 +103,13 @@ pub fn observe(snapshot: &Snapshot, locations: &Locations) -> Vec<Observed> {
             process: snapshot.processes.get(&connection.pid).cloned(),
             location: locations.find(connection.remote.ip()),
             domain: None,
-            is_incoming: listening.contains(&connection.local.port()),
+            is_incoming: is_incoming(connection.local),
         })
         .collect()
+}
+
+fn address(end: SocketAddr) -> (IpAddr, u16) {
+    (end.ip().to_canonical(), end.port())
 }
 
 pub fn connection_rows(observed: &[Observed]) -> Vec<ConnectionRow> {
@@ -263,15 +274,22 @@ mod tests {
         let mut server = connection(7, "0.0.0.0:0");
         server.state = TcpState::Listen;
         let mut visitor = connection(8, "203.0.113.5:50000");
-        server.local.set_port(8080);
         visitor.local.set_port(8080);
-        let snapshot = Snapshot {
-            connections: vec![server, visitor, connection(7, "203.0.113.5:443")],
-            ..Default::default()
-        };
-        let observed = observe(&snapshot, &Locations::default());
-        let incoming: Vec<_> = observed.iter().map(|item| item.is_incoming).collect();
-        assert_eq!(incoming, [true, false]);
+        for (listens_on, is_incoming) in [
+            ("0.0.0.0:8080", true),
+            ("[::]:8080", true),
+            (&*visitor.local.to_string(), true),
+            ("127.0.0.1:8080", false),
+            ("0.0.0.0:8081", false),
+        ] {
+            server.local = listens_on.parse().unwrap();
+            let snapshot = Snapshot {
+                connections: vec![server.clone(), visitor.clone()],
+                ..Default::default()
+            };
+            let observed = observe(&snapshot, &Locations::default());
+            assert_eq!(observed[0].is_incoming, is_incoming, "{listens_on}");
+        }
     }
 
     #[test]
