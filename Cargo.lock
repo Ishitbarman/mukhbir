@@ -2006,8 +2006,10 @@ name = "mukhbir"
 version = "0.1.0"
 dependencies = [
  "mukhbir-core",
+ "mukhbir-firewall",
  "mukhbir-platform",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -2029,10 +2031,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mukhbir-firewall"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mukhbir-helper"
+version = "0.1.0"
+dependencies = [
+ "mukhbir-firewall",
+]
+
+[[package]]
 name = "mukhbir-platform"
 version = "0.1.0"
 dependencies = [
  "mukhbir-core",
+ "mukhbir-firewall",
  "serde",
  "serde_json",
  "sysinfo",

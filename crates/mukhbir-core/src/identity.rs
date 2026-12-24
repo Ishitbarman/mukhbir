@@ -8,10 +8,24 @@ use crate::{ProcessInfo, Script};
 /// Ignores version folders, so an update doesn't look like a new app.
 pub fn app_key(process: &ProcessInfo) -> String {
     match &process.path {
-        Some(path) => format!("path:{}", without_versions(path)),
+        Some(path) => path_key(path),
         // A bare name proves much less than a path, so the two never match each other.
         None => format!("name:{}", ignoring_case(&process.name)),
     }
+}
+
+pub(crate) fn path_key(path: &str) -> String {
+    format!("path:{}", without_versions(path))
+}
+
+/// True when Windows treats both as the same file.
+pub fn same_file(a: &str, b: &str) -> bool {
+    ignoring_case(a) == ignoring_case(b)
+}
+
+/// True when an update would move this program to a new folder.
+pub(crate) fn has_version_folder(path: &str) -> bool {
+    without_versions(path).contains('*')
 }
 
 /// The program, the script's place on disk and its package name. The place matters, because

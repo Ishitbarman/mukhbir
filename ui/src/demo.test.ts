@@ -61,6 +61,22 @@ test("alerts are made up, and dismissing works", async () => {
   expect(await demo.startWithWindows()).toBeNull();
 });
 
+test("blocking is made up too, and can be undone", async () => {
+  const { demo } = demoAt();
+  const row = (await demo.live())!.connections[0];
+  const count = async () => (await demo.blockedApps()).apps.length;
+  const before = await count();
+  const { id, rule } = await demo.previewBlock(row.id);
+  expect(rule.program).toMatch(/^C:\\Demo\\/);
+  expect(await count()).toBe(before);
+  await demo.blockApp(id);
+  expect(await count()).toBe(before + 1);
+  expect((await demo.live())!.connections.some(({ appPath }) => appPath === row.appPath)).toBe(false);
+  await expect(demo.previewBlock(row.id)).rejects.toThrow("already blocked");
+  await demo.unblockApp(id);
+  expect(await count()).toBe(before);
+});
+
 test("after deleting, what is online counts as known without an alert", async () => {
   const { demo } = demoAt();
   await demo.deleteEverything();

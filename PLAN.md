@@ -185,7 +185,8 @@ mukhbir/
 │  ├─ mukhbir-core/            shared: identity, history, geo, alerts, reports
 │  ├─ mukhbir-platform/        the three interfaces
 │  │  └─ src/windows/          the only implementation for now
-│  ├─ mukhbir-ipc/             messages between app and helper (M4)
+│  ├─ mukhbir-ipc/             messages between app and helper (M5)
+│  ├─ mukhbir-firewall/        our rules, and the checks before each change (M4)
 │  └─ mukhbir-helper/          admin program (M4)
 ├─ src-tauri/                  desktop window, tray, commands
 ├─ ui/                         React + TypeScript
@@ -372,6 +373,7 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 
 **Tasks**
 1. Build the helper with three commands: `block`, `unblock` and `remove-all`.
+   It gets one command when it starts and answers with a number when it ends, so nothing can talk to it while it runs. The pipe waits for M5, where the helper has to send events.
 2. Use the [Windows Firewall API](https://learn.microsoft.com/en-us/windows/win32/api/netfw/nn-netfw-inetfwrule) directly, never built-up command text.
 3. Name each rule with a random ID and put it in a "Mukhbir" group. Remove a rule only if both match.
 4. Show the exact rule first: name, program, direction, action and profiles.
@@ -519,8 +521,8 @@ Every bug gets a test that fails before the fix. I'll show you the real output, 
 | Threat | Protection |
 |---|---|
 | **Command injection** through app names or paths | No shell or built-up command text. The helper calls the firewall API with typed values, and accepts only a full path to an existing local `.exe`. Tests use names with quotes, `&`, `;` and odd Unicode. |
-| **Misuse of admin rights** | The helper has a short fixed command list, checks every request itself, and exits when done. It can't run programs or edit other rules. It lives in Program Files. |
-| **Another program talking to the helper** | The pipe has a random name, allows only your account, rejects remote computers and checks that the caller is Mukhbir. Windows' [default pipe settings let everyone read](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights), so we set our own. |
+| **Misuse of admin rights** | The helper has a short fixed command list, checks every request itself, and exits when done. It can't run programs or edit other rules. It lives in Program Files, and loads libraries only from Windows itself. The uninstaller starts it only from the folder where Mukhbir was installed. |
+| **Another program talking to the helper** | In M4 there is no way to talk to it: it takes one command at the start, checks it, and ends. From M5, the pipe has a random name, allows only your account, rejects remote computers and checks that the caller is Mukhbir. Windows' [default pipe settings let everyone read](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights), so we set our own. |
 | **Websites reaching a local server** | There isn't one. The interface also blocks all outside pages and requests. |
 | **Malicious names in the interface** | Names appear as plain text, never as HTML. Long names are cut and hidden direction-changing characters are made visible. Globe labels get the same treatment. |
 | **Fake app or package names** | The path and publisher appear beside the name, and unsigned apps are marked. Scripts are identified by location as well as package name. |
@@ -563,7 +565,5 @@ It's a visibility tool, not an antivirus.
 
 **Not confirmed yet**
 - Whether a long, busy recording loses events. *Tested in M5.*
-- Whether firewall rules work alongside third-party firewalls. *Tested in M4.*
-- Whether plain-text group names work, since [two](https://learn.microsoft.com/en-us/windows/win32/api/netfw/nn-netfw-inetfwrule) [Microsoft pages](https://learn.microsoft.com/en-us/windows/win32/api/netfw/nf-netfw-inetfwrule-put_grouping) disagree. *Tested in M4.*
 - Whether SignPath accepts our bundled CC BY data. *Asked in M6.*
 - Whether Apple's Network Extension strictly needs the paid programme. I expect so, but the page I read didn't state it clearly.

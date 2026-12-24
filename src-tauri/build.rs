@@ -8,6 +8,10 @@ const COMMANDS: &[&str] = &[
     "alerts",
     "dismiss_alerts",
     "mute_app",
+    "blocked_apps",
+    "preview_block",
+    "block_app",
+    "unblock_app",
     "start_with_windows",
     "set_start_with_windows",
 ];

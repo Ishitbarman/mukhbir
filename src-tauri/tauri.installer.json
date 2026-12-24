@@ -8,10 +8,11 @@
       "../data/dbip-country.mmdb": "data/dbip-country.mmdb",
       "../data/dbip-asn.mmdb": "data/dbip-asn.mmdb",
       "../THIRD_PARTY.md": "THIRD_PARTY.md",
-      "../LICENSE": "LICENSE"
+      "../LICENSE": "LICENSE",
+      "../target/release/mukhbir-helper.exe": "mukhbir-helper.exe"
     },
     "windows": {
-      "nsis": { "installMode": "perMachine" }
+      "nsis": { "installMode": "perMachine", "installerHooks": "installer-hooks.nsh" }
     }
   }
 }

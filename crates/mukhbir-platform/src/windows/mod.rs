@@ -2,6 +2,7 @@
 //! None of it needs admin rights. What Windows hides from us is marked as hidden.
 
 mod details;
+mod firewall;
 mod processes;
 mod scripts;
 mod services;
@@ -16,6 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use mukhbir_core::{ProcessInfo, Script, Signature, Snapshot};
 
 use crate::{Capture, CaptureError, Signatures};
+
+pub use firewall::WindowsFirewall;
 
 pub struct WindowsSignatures;
 

@@ -4,7 +4,7 @@
 
 Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your computer are online and where they connect.
 
-> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, keeps a history, and tells you when something new goes online. See [PLAN.md](PLAN.md) for what's next.
+> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, keeps a history, tells you when something new goes online, and can block an app. See [PLAN.md](PLAN.md) for what's next.
 
 ## Privacy
 
@@ -15,7 +15,7 @@ Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your co
 - Mukhbir reads the command line of programs like `node` and `python` to find the name of the script. It keeps the script's path and package name, never the rest of the command line.
 - The globe is drawn from a map inside the app. You choose your home country yourself, so Mukhbir never has to look up where you are.
 - To see who made an app, Mukhbir reads the signature in its file. It never contacts certificate servers.
-- It runs without admin rights.
+- It runs without admin rights. Only blocking an app and undoing it need them, and Windows asks you each time.
 
 ## What it can't see yet
 
@@ -47,6 +47,23 @@ Closing the window leaves Mukhbir running beside the clock. To stop it, right-cl
 
 Alerts can miss apps that are online for less than a second, and apps that use only UDP. The Alerts page lists the other limits.
 
+## Blocking
+
+Click a connection and choose **Block this app**. Mukhbir first shows the exact Windows Firewall rule it would add. Windows then asks for permission. The **Blocked** page lists your blocks, and **Undo** removes one.
+
+- Blocking works only in an installed copy, because other programs can't replace the files in Program Files.
+- A block covers one program file. Blocking `node.exe` blocks every Node app, and a new version in another folder isn't covered.
+- Mukhbir refuses to block programs that Windows needs, such as `svchost.exe`.
+- It only ever removes rules that it added. Uninstalling removes all of them, and updating keeps them.
+- If a newer installer offers to uninstall the old version first, and you cancel after that, your blocks stay without Mukhbir. Install it again, or use the command below.
+- If a blocked app goes online anyway, Mukhbir tells you.
+
+To remove every block without Mukhbir, open PowerShell as an admin and run:
+
+```
+Get-NetFirewallRule -Group Mukhbir | Remove-NetFirewallRule
+```
+
 ## Run it from source
 
 You need Windows 10 or 11, [Node.js](https://nodejs.org) 26, [Rust](https://rustup.rs), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
@@ -69,6 +86,8 @@ npm run build
 cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
+
+The tests that change the real firewall are skipped here. They run on GitHub's throwaway computers.
 
 This repo has checks that stop private details, such as real IP addresses, from being committed. To turn them on:
 

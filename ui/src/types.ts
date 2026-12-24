@@ -60,6 +60,8 @@ export interface LiveView {
   historyProblem: string | null;
   /** Alerts that nobody has dismissed yet. */
   alertCount: number;
+  /** Blocks that need attention, such as one that isn't working. */
+  blockProblems: number;
   /** Goes up when someone clicks a notification. */
   alertsWanted: number;
 }
@@ -114,4 +116,44 @@ export interface KnownApp {
 export interface Alerts {
   alerts: AlertRow[];
   known: KnownApp[];
+}
+
+/** A Windows Firewall rule, in words. */
+export interface FirewallRule {
+  name: string;
+  group: string;
+  description: string;
+  program: string;
+  direction: string;
+  action: string;
+  profiles: string;
+  protocol: string;
+  enabled: boolean;
+  /** Empty unless something changed the rule. */
+  limits: string;
+}
+
+export interface BlockPreview {
+  id: string;
+  app: string;
+  rule: FirewallRule;
+  warnings: string[];
+  /** False when this copy isn't installed. */
+  canChange: boolean;
+}
+
+export interface BlockedApp {
+  id: string;
+  app: string;
+  rule: FirewallRule;
+  since: number | null;
+  /** When it went online although it was blocked. */
+  failed: number | null;
+  status: string;
+  isProblem: boolean;
+}
+
+export interface BlockedApps {
+  apps: BlockedApp[];
+  canChange: boolean;
 }

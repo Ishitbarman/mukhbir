@@ -13,8 +13,10 @@ use crate::view::described;
 use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, Settings, TcpConnection};
 
 mod alerts;
+mod blocks;
 
 pub use alerts::{AlertRow, Alerts, KnownApp, Notice, SignatureRequest};
+pub use blocks::{ActiveBlock, BlockFacts};
 
 /// Connections are deleted this many days after they end.
 pub const KEEP_DAYS: i64 = 90;
@@ -22,7 +24,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often "still open" is saved. Saving it every second would wear the disk for nothing.
 const SAVE_EVERY_MS: i64 = 30 * 1000;
 const PAGE_SIZE: usize = 200;
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 const PROTOCOL: &str = "tcp";
 const SOURCE: &str = "poll";
 
@@ -77,6 +79,8 @@ struct OpenRow {
     process: Known,
     /// Open at the first look. Its app counts as known, even if we learn its name later.
     baseline: bool,
+    /// Stays true when the app stops listening while the connection is still open.
+    is_incoming: bool,
 }
 
 /// How much we know about the process behind a connection.
@@ -200,6 +204,7 @@ impl History {
                     last_seen: now,
                     process: Known::of(None),
                     baseline,
+                    is_incoming: false,
                 },
             };
             let look = Look {
@@ -213,6 +218,7 @@ impl History {
                 row.process = known;
             }
             row.last_seen = now;
+            row.is_incoming |= item.is_incoming;
             open.insert(ends, row);
         }
         if save_open {
@@ -310,7 +316,8 @@ impl History {
         let transaction = self.database.transaction()?;
         transaction.execute_batch(
             "DELETE FROM connections; DELETE FROM scripts; DELETE FROM apps; DELETE FROM first_seen;
-             DELETE FROM settings; DELETE FROM alerts; DELETE FROM signatures; DELETE FROM muted;",
+             DELETE FROM settings; DELETE FROM alerts; DELETE FROM signatures; DELETE FROM muted;
+             DELETE FROM firewall_rules;",
         )?;
         transaction.commit()?;
         self.open.clear();
@@ -347,6 +354,9 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
     if version < 4 {
         transaction.execute_batch(include_str!("history_4.sql"))?;
     }
+    if version < 5 {
+        transaction.execute_batch(include_str!("history_5.sql"))?;
+    }
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;
     Ok(())
@@ -374,6 +384,7 @@ fn still_open(database: &Connection) -> Result<HashMap<Ends, OpenRow>, HistoryEr
             process: Known::new(row.get(6)?, script_status.as_deref()),
             // NULL before alerts have begun. The next look is then the first one.
             baseline: row.get::<_, Option<bool>>(8)?.unwrap_or(true),
+            is_incoming: false,
         };
         Ok((ends, open))
     })?;

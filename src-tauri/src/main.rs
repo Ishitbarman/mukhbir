@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autostart;
+mod blocks;
 mod commands;
 mod monitor;
 mod window;
@@ -33,6 +34,10 @@ fn main() {
             commands::alerts,
             commands::dismiss_alerts,
             commands::mute_app,
+            commands::blocked_apps,
+            commands::preview_block,
+            commands::block_app,
+            commands::unblock_app,
             commands::start_with_windows,
             commands::set_start_with_windows
         ])
@@ -40,7 +45,8 @@ fn main() {
             // The "local" folder, because the roaming one can be copied to other computers.
             let history_file = app.path().app_local_data_dir()?.join("history.db");
             let locations = Locations::open(&location_folder(app)?);
-            let (monitor, requests) = Monitor::new(history_file);
+            let (monitor, requests) =
+                Monitor::new(history_file, mukhbir_platform::system_firewall());
             let monitor = Arc::new(monitor);
             app.manage(monitor.clone());
 

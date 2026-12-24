@@ -10,15 +10,22 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mukhbir_core::{
-    Alerts, ConnectionRow, History, HistoryError, HistoryPage, ListenerRow, Locations, Notice,
-    Settings, SignatureRequest, connection_rows, listener_rows, observe,
+    Alerts, BlockFacts, ConnectionRow, History, HistoryError, HistoryPage, ListenerRow, Locations,
+    Notice, Observed, Settings, SignatureRequest, block_failed_notice, connection_rows,
+    listener_rows, observe,
 };
-use mukhbir_platform::{Capture, Signatures};
+use mukhbir_platform::{Capture, Firewall, Signatures};
 use serde::Serialize;
+
+use crate::blocks::{self, BlockedApps, Blocks, Preview, Seen};
 
 const EVERY: Duration = Duration::from_secs(1);
 /// After this long without news, old connections must not be shown as current.
 const TOO_OLD: Duration = Duration::from_secs(10);
+/// How often to read the firewall rules. Another program can change them too.
+const READ_RULES_EVERY: Duration = Duration::from_secs(30);
+/// While someone looks at the blocked apps.
+const READ_RULES_SOON: Duration = Duration::from_secs(5);
 
 /// What the window shows for "right now".
 #[derive(Clone, Debug, Serialize)]
@@ -30,12 +37,15 @@ pub struct LiveView {
     /// Why the history isn't being saved, or `None` when it is.
     pub history_problem: Option<String>,
     pub alert_count: i64,
+    /// How many blocks need your attention.
+    pub block_problems: usize,
     /// Goes up when someone clicks a notification. The window then opens the alerts.
     pub alerts_wanted: u32,
 }
 
 struct Latest {
     view: Result<LiveView, String>,
+    observed: Vec<Observed>,
     at: Instant,
 }
 
@@ -45,11 +55,15 @@ pub struct Monitor {
     history: Mutex<Result<History, String>>,
     to_check: Sender<SignatureRequest>,
     alerts_wanted: AtomicU32,
+    pub blocks: Blocks,
 }
 
 impl Monitor {
     /// Also returns the list of programs for `check_signatures`.
-    pub fn new(history_file: PathBuf) -> (Self, Receiver<SignatureRequest>) {
+    pub fn new(
+        history_file: PathBuf,
+        firewall: Box<dyn Firewall>,
+    ) -> (Self, Receiver<SignatureRequest>) {
         let history = History::open(&history_file).map_err(|error| error.to_string());
         let (to_check, requests) = channel();
         let monitor = Self {
@@ -57,6 +71,7 @@ impl Monitor {
             history: Mutex::new(history),
             to_check,
             alerts_wanted: AtomicU32::new(0),
+            blocks: Blocks::new(firewall),
         };
         (monitor, requests)
     }
@@ -99,12 +114,15 @@ impl Monitor {
 
     /// Returns the notifications to show.
     fn check(&self, capture: &mut dyn Capture, locations: &Locations, now: i64) -> Vec<Notice> {
+        // So that a slow answer from Windows holds up nothing else. It's remembered for later.
+        let _ = self.blocks.seen(READ_RULES_EVERY);
         // Held for the whole look. Otherwise "Delete everything" could finish in the middle, and
         // we would then save a connection from before it.
         let mut history = lock(&self.history);
         // Taken first, so that a slow look counts as old news.
         let at = Instant::now();
         let mut notices = Vec::new();
+        let mut seen_now = Vec::new();
         let view = match capture.snapshot() {
             Ok(snapshot) => {
                 let observed = observe(&snapshot, locations);
@@ -114,6 +132,13 @@ impl Monitor {
                         .map_err(|error| error.to_string()),
                     Err(problem) => Err(problem.clone()),
                 };
+                // When the firewall or the history can't be read, the page about blocks says so.
+                let (block_problems, failed) = match &*history {
+                    Ok(history) if saved.is_ok() => self
+                        .watch_blocks(history, &observed, now)
+                        .unwrap_or_default(),
+                    _ => Default::default(),
+                };
                 let (alert_count, history_problem) = match saved {
                     Ok((count, new)) => {
                         notices = new;
@@ -121,19 +146,27 @@ impl Monitor {
                     }
                     Err(problem) => (0, Some(problem)),
                 };
+                notices.extend(failed);
+                let connections = connection_rows(&observed);
+                seen_now = observed;
                 Ok(LiveView {
-                    connections: connection_rows(&observed),
+                    connections,
                     listeners: listener_rows(&snapshot),
                     has_locations: locations.is_complete(),
                     history_problem,
                     alert_count,
+                    block_problems,
                     alerts_wanted: 0,
                 })
             }
             // Nothing is saved here. A failed look doesn't mean that connections have ended.
             Err(error) => Err(error.to_string()),
         };
-        *lock(&self.latest) = Some(Latest { view, at });
+        *lock(&self.latest) = Some(Latest {
+            view,
+            observed: seen_now,
+            at,
+        });
         notices
     }
 
@@ -141,7 +174,7 @@ impl Monitor {
     fn save(
         &self,
         history: &mut History,
-        observed: &[mukhbir_core::Observed],
+        observed: &[Observed],
         now: i64,
     ) -> Result<(i64, Vec<Notice>), HistoryError> {
         history.record(observed, now)?;
@@ -150,6 +183,64 @@ impl Monitor {
             let _ = self.to_check.send(request);
         }
         Ok((history.alert_count()?, history.take_notices(now)?))
+    }
+
+    /// Returns how many blocks need attention, and a notification for each that has just failed.
+    fn watch_blocks(
+        &self,
+        history: &History,
+        observed: &[Observed],
+        now: i64,
+    ) -> Result<(usize, Vec<Notice>), String> {
+        let look = |seen: &Seen| {
+            history
+                .check_blocks(&blocks::active(&seen.rules), observed, now)
+                .map_err(|error| error.to_string())
+        };
+        let has_failed = |facts: &BlockFacts| facts.is_online && facts.failed.is_none();
+        let mut seen = self.blocks.seen(READ_RULES_EVERY)?;
+        let mut facts = look(&seen)?;
+        if seen.is_on && facts.iter().any(has_failed) {
+            // Perhaps someone has just removed the rule, or turned the firewall off.
+            seen = self.blocks.seen(Duration::ZERO)?;
+            facts = look(&seen)?;
+        }
+        let mut notices = Vec::new();
+        for facts in facts.iter().filter(|facts| has_failed(facts)) {
+            let rule = seen.rules.iter().find(|rule| {
+                let id = rule.id();
+                id.is_some_and(|id| id.as_str() == facts.id) && blocks::is_unchanged(rule)
+            });
+            if let Some(rule) = rule.filter(|_| seen.is_on)
+                && history
+                    .block_failed(&facts.id, now)
+                    .map_err(|error| error.to_string())?
+            {
+                notices.push(block_failed_notice(&rule.program));
+            }
+        }
+        let list = self.blocks.list(&seen, &facts);
+        let problems = list.apps.iter().filter(|app| app.is_problem()).count();
+        Ok((problems, notices))
+    }
+
+    pub fn blocked_apps(&self) -> Result<BlockedApps, String> {
+        let seen = self.blocks.seen(READ_RULES_SOON)?;
+        // In the same order as the recording thread, so that they can't wait for each other.
+        let history = lock(&self.history);
+        let latest = lock(&self.latest);
+        let observed = latest.as_ref().map_or(&[][..], |latest| &latest.observed);
+        let facts = history.as_ref().ok().and_then(|history| {
+            let active = blocks::active(&seen.rules);
+            history.check_blocks(&active, observed, now_ms()).ok()
+        });
+        Ok(self.blocks.list(&seen, &facts.unwrap_or_default()))
+    }
+
+    pub fn preview_block(&self, row_id: &str) -> Result<Preview, String> {
+        let program = self.with_history(|history| history.program_of(row_id))?;
+        let program = program.ok_or("Mukhbir doesn't know where this program is")?;
+        self.blocks.preview(&program)
     }
 
     /// Someone clicked a notification.
@@ -220,7 +311,7 @@ impl Monitor {
 
 /// If a thread crashed while holding the lock, the data is still usable: the database undoes
 /// unfinished changes by itself.
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -236,7 +327,7 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use mukhbir_core::{ProcessInfo, Signature, Snapshot, TcpConnection, TcpState};
-    use mukhbir_platform::fake::{FakeCapture, FakeSignatures};
+    use mukhbir_platform::fake::{FakeCapture, FakeFirewall, FakeSignatures};
 
     use super::*;
 
@@ -262,9 +353,13 @@ mod tests {
         }
     }
 
+    fn new(file: PathBuf) -> (Monitor, Receiver<SignatureRequest>) {
+        Monitor::new(file, Box::new(FakeFirewall::default()))
+    }
+
     fn monitor() -> (tempfile::TempDir, Monitor) {
         let folder = tempfile::tempdir().unwrap();
-        let (monitor, _) = Monitor::new(folder.path().join("history.db"));
+        let (monitor, _) = new(folder.path().join("history.db"));
         (folder, monitor)
     }
 
@@ -306,7 +401,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("history.db");
         std::fs::write(&file, "this is not a database, but someone may want it").unwrap();
-        let (monitor, _) = Monitor::new(file);
+        let (monitor, _) = new(file);
         check(&monitor, &mut capture(), NOW);
 
         let view = monitor.live().unwrap().unwrap();
@@ -343,7 +438,7 @@ mod tests {
     #[test]
     fn a_replaced_program_gives_an_alert_and_a_notification() {
         let folder = tempfile::tempdir().unwrap();
-        let (monitor, requests) = Monitor::new(folder.path().join("history.db"));
+        let (monitor, requests) = new(folder.path().join("history.db"));
         let path = r"C:\Demo\demo.exe";
         let running = |started| {
             let mut capture = capture();
@@ -371,5 +466,83 @@ mod tests {
         assert_eq!(monitor.live().unwrap().unwrap().alert_count, 1);
         monitor.dismiss_alerts(None).unwrap();
         assert_eq!(monitor.alerts().unwrap().alerts, []);
+    }
+
+    /// A monitor with one blocked app, and that app's connection.
+    fn blocked() -> (tempfile::TempDir, Monitor, FakeFirewall, FakeCapture) {
+        let folder = tempfile::tempdir().unwrap();
+        let fake = FakeFirewall::default();
+        let file = folder.path().join("history.db");
+        let (monitor, _) = Monitor::new(file, Box::new(fake.clone()));
+        let mut online = capture();
+        online.snapshot.processes.get_mut(&42).unwrap().path = Some(r"C:\Demo\demo.exe".into());
+        let now = now_ms() - 60_000;
+        check(&monitor, &mut online, now);
+        let row = monitor.live().unwrap().unwrap().connections[0].id.clone();
+        let preview = serde_json::to_value(monitor.preview_block(&row).unwrap()).unwrap();
+        let id = preview["id"].as_str().unwrap();
+        monitor.blocks.block(id, 0).unwrap();
+        check(&monitor, &mut FakeCapture::default(), now + 1000);
+        (folder, monitor, fake, online)
+    }
+
+    #[test]
+    fn says_once_when_a_blocked_app_goes_online() {
+        let (_folder, monitor, _, mut online) = blocked();
+        let problems = || monitor.live().unwrap().unwrap().block_problems;
+        assert_eq!(problems(), 0);
+        let titles = |notices: Vec<Notice>| {
+            let titles = notices.into_iter().map(|notice| notice.title);
+            titles
+                .filter(|title| title.contains("blocked"))
+                .collect::<Vec<_>>()
+        };
+        let mut look = || monitor.check(&mut online, &Locations::default(), now_ms());
+        assert_eq!(titles(look()), ["demo.exe is blocked, but went online"]);
+        assert_eq!(titles(look()), [""; 0]);
+        assert_eq!(problems(), 1);
+        let list = serde_json::to_value(monitor.blocked_apps().unwrap()).unwrap();
+        let status = list["apps"][0]["status"].as_str().unwrap();
+        assert!(status.starts_with("This block isn't working."));
+    }
+
+    #[test]
+    fn a_firewall_that_is_off_is_the_reason_and_not_a_failure() {
+        let (_folder, monitor, fake, mut online) = blocked();
+        fake.0.lock().unwrap().is_off = true;
+        // The last answer from Windows still says that it's on.
+        assert!(monitor.blocks.seen(READ_RULES_EVERY).unwrap().is_on);
+        check(&monitor, &mut online, now_ms());
+        let list = serde_json::to_value(monitor.blocked_apps().unwrap()).unwrap();
+        assert!(list["apps"][0]["failed"].is_null());
+        assert!(
+            list["apps"][0]["status"]
+                .as_str()
+                .unwrap()
+                .contains("is off")
+        );
+    }
+
+    #[test]
+    fn delete_everything_leaves_blocks_active_and_listed() {
+        let (_folder, monitor, fake, _) = blocked();
+        monitor.delete_everything().unwrap();
+        assert_eq!(fake.0.lock().unwrap().rules.len(), 1);
+        assert_eq!(monitor.blocked_apps().unwrap().apps.len(), 1);
+    }
+
+    #[test]
+    fn undo_works_even_when_the_history_is_broken() {
+        let folder = tempfile::tempdir().unwrap();
+        let fake = FakeFirewall::default();
+        let file = folder.path().join("history.db");
+        std::fs::write(&file, "This is not a database.").unwrap();
+        let (monitor, _) = Monitor::new(file, Box::new(fake.clone()));
+        let id = mukhbir_firewall::RuleId::parse(&"a".repeat(32)).unwrap();
+        let rule = mukhbir_firewall::Rule::block(&id, r"C:\Demo\demo.exe");
+        fake.0.lock().unwrap().rules.push(rule);
+        assert_eq!(monitor.blocked_apps().unwrap().apps.len(), 1);
+        monitor.blocks.unblock(id.as_str(), 0).unwrap();
+        assert!(monitor.blocked_apps().unwrap().apps.is_empty());
     }
 }

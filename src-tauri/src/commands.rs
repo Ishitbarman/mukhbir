@@ -5,9 +5,10 @@
 use std::sync::Arc;
 
 use mukhbir_core::{Alerts, HistoryPage, Settings};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, State, Window};
 
 use crate::autostart;
+use crate::blocks::{BlockedApps, Preview};
 use crate::monitor::{LiveView, Monitor};
 
 #[tauri::command(async)]
@@ -54,6 +55,48 @@ pub fn dismiss_alerts(monitor: State<'_, Arc<Monitor>>, id: Option<i64>) -> Resu
 #[tauri::command(async)]
 pub fn mute_app(monitor: State<'_, Arc<Monitor>>, app_id: i64, muted: bool) -> Result<(), String> {
     monitor.mute_app(app_id, muted)
+}
+
+#[tauri::command(async)]
+pub fn blocked_apps(monitor: State<'_, Arc<Monitor>>) -> Result<BlockedApps, String> {
+    monitor.blocked_apps()
+}
+
+/// Changes nothing. It answers with the exact rule that `block_app` would add.
+#[tauri::command(async)]
+pub fn preview_block(monitor: State<'_, Arc<Monitor>>, row_id: String) -> Result<Preview, String> {
+    monitor.preview_block(&row_id)
+}
+
+/// Windows asks the user first.
+#[tauri::command(async)]
+pub fn block_app(
+    monitor: State<'_, Arc<Monitor>>,
+    window: Window,
+    id: String,
+) -> Result<(), String> {
+    monitor.blocks.block(&id, handle(&window))
+}
+
+/// Windows asks the user first.
+#[tauri::command(async)]
+pub fn unblock_app(
+    monitor: State<'_, Arc<Monitor>>,
+    window: Window,
+    id: String,
+) -> Result<(), String> {
+    monitor.blocks.unblock(&id, handle(&window))
+}
+
+/// Without it, the question from Windows could open behind the window.
+#[cfg(windows)]
+fn handle(window: &Window) -> isize {
+    window.hwnd().map_or(0, |handle| handle.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn handle(_: &Window) -> isize {
+    0
 }
 
 /// `None` when this copy isn't installed.

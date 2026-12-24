@@ -319,3 +319,12 @@ dd {
   font-size: 12px;
   text-overflow: ellipsis;
 }
+
+.block {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.block ul {
+  padding-left: 1.2rem;
+}

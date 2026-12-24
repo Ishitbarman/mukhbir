@@ -1,7 +1,7 @@
 // Made-up connections, for screenshots. Nothing here comes from this computer, and nothing
 // here can reach the real history: this file never talks to the Rust side.
 import type { Source } from "./source";
-import type { AlertRow, ConnectionRow, KnownApp, ListenerRow, Settings } from "./types";
+import type { AlertRow, BlockedApp, BlockPreview, ConnectionRow, KnownApp, ListenerRow, Settings } from "./types";
 
 interface Script {
   path: string;
@@ -135,6 +135,29 @@ function demoKnown(now: number): KnownApp[] {
   ];
 }
 
+/** It looks like a real rule, but Windows never hears about it. */
+function demoPreview(name: string, path: string, number: number): BlockPreview {
+  const id = number.toString(16).padStart(32, "0");
+  return {
+    id,
+    app: name,
+    rule: {
+      name: `Mukhbir ${id}`,
+      group: "Mukhbir",
+      description: "Added by Mukhbir, because you chose to block this app.",
+      program: path,
+      direction: "Outgoing",
+      action: "Block",
+      profiles: "All networks",
+      protocol: "Any",
+      enabled: true,
+      limits: "",
+    },
+    warnings: ["A connection that is already open may stay open until the app next uses it."],
+    canChange: true,
+  };
+}
+
 /** Every time a demo connection was open between two moments, in seconds. */
 function visits({ every, open = 0 }: Demo, index: number, from: number, to: number) {
   if (every === undefined) return [{ round: 0, start: from, end: Infinity }];
@@ -152,6 +175,19 @@ export function createDemo(clock: () => number = Date.now): Source {
 
   let alerts = demoAlerts(begin);
   let known = demoKnown(begin);
+  let rules = 1;
+  let offered: BlockPreview | undefined;
+  const block = ({ id, app, rule }: BlockPreview, since: number): BlockedApp => ({
+    id,
+    app,
+    rule,
+    since,
+    failed: null,
+    status: "Blocked.",
+    isProblem: false,
+  });
+  let blocked = [block(demoPreview("Confetti Updater.exe", "C:\\Demo\\Confetti Updater.exe", rules), begin)];
+  const isBlocked = (path: string | null) => blocked.some(({ rule }) => rule.program === path);
 
   const all = () => {
     const now = clock();
@@ -170,9 +206,9 @@ export function createDemo(clock: () => number = Date.now): Source {
 
   return {
     live: () => {
-      const open = all().filter((row) => row.ended === null);
+      const open = all().filter((row) => row.ended === null && !isBlocked(row.appPath));
       const connections = open.map((row) => ({ ...row, started: null })).sort(byName);
-      return Promise.resolve({ connections, listeners, hasLocations: true, historyProblem: null, alertCount: alerts.length, alertsWanted: 0 });
+      return Promise.resolve({ connections, listeners, hasLocations: true, historyProblem: null, alertCount: alerts.length, blockProblems: 0, alertsWanted: 0 });
     },
     history: (text) => {
       const wanted = text.trim().toLowerCase();
@@ -201,6 +237,25 @@ export function createDemo(clock: () => number = Date.now): Source {
     muteApp: (appId, muted) => {
       alerts = alerts.map((alert) => (alert.appId === appId ? { ...alert, muted } : alert));
       known = known.map((app) => (app.id === appId ? { ...app, muted } : app));
+      return Promise.resolve();
+    },
+    blockedApps: () => Promise.resolve({ apps: blocked, canChange: true }),
+    previewBlock: (rowId) => {
+      const row = all().find(({ id }) => id === rowId);
+      if (!row?.appName || !row.appPath) return Promise.reject(new Error("that connection is gone"));
+      if (isBlocked(row.appPath)) return Promise.reject(new Error("this program is already blocked"));
+      rules += 1;
+      offered = demoPreview(row.appName, row.appPath, rules);
+      return Promise.resolve(offered);
+    },
+    blockApp: (id) => {
+      if (offered?.id !== id) return Promise.reject(new Error("that rule isn't on screen any more"));
+      blocked = [...blocked, block(offered, clock())];
+      offered = undefined;
+      return Promise.resolve();
+    },
+    unblockApp: (id) => {
+      blocked = blocked.filter((app) => app.id !== id);
       return Promise.resolve();
     },
     // Demo mode must not change what Windows does.
