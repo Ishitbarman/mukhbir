@@ -4,6 +4,8 @@
 
 Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your computer are online and where they connect.
 
+**Mukhbir is finished.** It works, but no new versions are planned. You are welcome to copy it and continue.
+
 It runs on Windows 10 and 11. It shows live TCP connections on a globe and in a list, keeps a history, tells you when something new goes online, can block an app, and can record what an install does.
 
 ![Mukhbir's globe, connection list and an Install Watch report, all with made-up data](docs/demo.gif)
