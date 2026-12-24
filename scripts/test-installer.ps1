@@ -31,6 +31,31 @@ function Wait-Until($name, $condition) {
 }
 function Add-Block { Start-Program $helper "block $([guid]::NewGuid().ToString('N')) `"$copy`"" }
 
+# Someone has an older version, uses it, and opens the installer of this one.
+$older = (Get-ChildItem old/*-setup.exe).FullName
+$history = "$env:LOCALAPPDATA/io.github.ishitbarman.mukhbir/history.db"
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup).ProductVersion
+function Get-Installed { (Get-Item "$folder/mukhbir.exe").VersionInfo.ProductVersion }
+Start-Program $older '/S'
+Assert 'an older version is installed' ((Get-Installed) -eq '0.0.1')
+$app = Start-Process "$folder/mukhbir.exe" -PassThru
+Wait-Until 'it runs and starts a history' { (Test-Path $history) -and -not $app.HasExited }
+$created = (Get-Item $history).CreationTimeUtc
+Add-Block
+Start-Program $setup '/P'
+Assert "it becomes version $version" ($version -ne '0.0.1' -and (Get-Installed) -eq $version)
+Assert 'it was closed for that' $app.HasExited
+Assert 'the block is still there' ((Get-Rules) -eq 1 -and -not (Test-Copy))
+Assert 'the history is still there' ((Get-Item $history).CreationTimeUtc -eq $created)
+$app = Start-Process "$folder/mukhbir.exe" -PassThru
+Start-Sleep 5
+Assert 'the new version runs with it' (-not $app.HasExited)
+Stop-Process $app
+$app.WaitForExit()
+Assert 'the licences are installed' ((Get-Item "$folder/licences.txt").Length -gt 100KB)
+Start-Program $uninstall '/S'
+Wait-Until 'and it can be uninstalled' { -not (Test-Path $uninstall) -and (Get-Rules) -eq 0 }
+
 Start-Program $setup '/S'
 Assert 'the app, helper and location files are installed' ((Test-Path "$folder/mukhbir.exe") -and (Test-Path $helper) -and (Test-Path "$folder/data/dbip-country.mmdb"))
 $users = (Get-Acl $helper).Access | Where-Object { $_.IdentityReference -match 'Users|Everyone' -and $_.AccessControlType -eq 'Allow' }

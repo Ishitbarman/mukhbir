@@ -4,11 +4,27 @@
 
 Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your computer are online and where they connect.
 
-> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, keeps a history, tells you when something new goes online, can block an app, and can record what an install does. See [PLAN.md](PLAN.md) for what's next.
+It runs on Windows 10 and 11. It shows live TCP connections on a globe and in a list, keeps a history, tells you when something new goes online, can block an app, and can record what an install does.
+
+![Mukhbir's globe, connection list and an Install Watch report, all with made-up data](docs/demo.gif)
+
+## Install it
+
+1. Download the file that ends in `-setup.exe` from [Releases](https://github.com/Ishitbarman/mukhbir/releases).
+2. Check that it's the real one. The release page says how.
+3. Open it. Windows warns you, because Mukhbir has no paid code signature. Choose **More info** and **Run anyway**.
+
+It needs admin rights once, to install into Program Files. There, other programs can't replace it.
+
+**To update,** download the new version and open it. Your blocks and history stay. Mukhbir never looks for updates by itself, because that would mean contacting a server.
+
+### Remove it
+
+Use **Settings > Apps > Installed apps** in Windows. This removes Mukhbir and every firewall rule it added. To remove your history too, tick **Delete the application data** when it asks.
 
 ## Privacy
 
-- Everything stays on your computer. There is no telemetry, no account and no server.
+- Everything stays on your computer. There is no telemetry, no account, no server and no update check.
 - Mukhbir looks at connection details only, never at the contents of your traffic.
 - Country and network owner are looked up in a file on your computer, so nobody learns which addresses you contacted.
 - History is kept in one file in your local app data folder. Connections are deleted 90 days after they end. A list of which apps, scripts and servers were seen before is kept until you press **Delete everything**, so that Mukhbir can tell what is new.
@@ -17,7 +33,9 @@ Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your co
 - To see who made an app, Mukhbir reads the signature in its file. It never contacts certificate servers.
 - It runs without admin rights. Only blocking an app, undoing that and recording an install need them, and Windows asks you each time.
 
-## What it can't see yet
+[PRIVACY.md](PRIVACY.md) has the details.
+
+## What it can't see
 
 - Connections that open and close in under a second can be missed.
 - It shows which apps can use UDP, but not who they talk to. Many browsers use UDP for part of their traffic.
@@ -91,7 +109,7 @@ npm run tauri dev
 
 The first start downloads two location files (18 MB) from [DB-IP](https://db-ip.com). Without them, everything works except countries and network owners. DB-IP keeps only recent months online, so if the download fails, run `npm run data -- --update`.
 
-To build an installer, run `npm run installer`. It ends up in `target/release/bundle/nsis`. It isn't signed, so Windows shows a warning when you open it. It needs admin rights once, to install into Program Files. Notifications carry Mukhbir's name only in an installed copy.
+To build an installer, run `npm run installer`. It ends up in `target/release/bundle/nsis`. Notifications carry Mukhbir's name only in an installed copy.
 
 ## Working on the code
 
@@ -110,6 +128,13 @@ This repo has checks that stop private details, such as real IP addresses, from 
 1. Run `git config core.hooksPath .githooks`.
 2. Create a file called `.privacy-words.local` with one private word per line, such as your name. Git ignores this file. A line like `allow: YourGitHubName` marks a word as public.
 
+### Making a release
+
+1. Change the version in `Cargo.toml` and `package.json`, run `cargo check` and `npm install --package-lock-only`, and merge that into `main`.
+2. Wait until every check on `main` is green.
+3. Run `git tag v1.2.3` with that version, and `git push origin v1.2.3`.
+4. GitHub builds the installer from nothing, tests that same file, and drafts a release. Read the draft, and press **Publish**.
+
 ## Licence
 
-[Apache-2.0](LICENSE). The location data is from DB-IP, and the map is from Natural Earth. See [THIRD_PARTY.md](THIRD_PARTY.md).
+[Apache-2.0](LICENSE). The location data is from DB-IP, and the map is from Natural Earth. See [THIRD_PARTY.md](THIRD_PARTY.md). An installed copy has the licences of all its parts in `licences.txt`.

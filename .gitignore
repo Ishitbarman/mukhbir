@@ -21,3 +21,6 @@ PLAN.local.md
 # Downloaded by scripts/fetch-data.mjs
 /data/*.mmdb
 /data/*.part
+
+# Made by scripts/make-licences.mjs
+/data/licences.txt

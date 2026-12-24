@@ -9,4 +9,4 @@ The DB-IP files are used unchanged. They aren't stored in this repo. `scripts/fe
 
 `scripts/make-map.mjs` turns the Natural Earth shapes into the small file `ui/src/globe/map.json`.
 
-Software dependencies are listed in `Cargo.lock` and `package-lock.json`. GitHub Actions checks their licences on every push.
+Software dependencies are listed in `Cargo.lock` and `package-lock.json`. `scripts/make-licences.mjs` collects the licence texts of everything that ends up in the program, and the installer puts them beside it as `licences.txt`. GitHub Actions checks their licences on every push.

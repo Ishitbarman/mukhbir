@@ -974,3 +974,8 @@ test("a status problem goes away when reading works again", async () => {
   await wait(1000);
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("shows its version, and where new ones are", async () => {
+  await openGlobe();
+  expect(screen.getByRole("contentinfo").textContent).toMatch(/Mukhbir \d+\.\d+\.\d+ .*\/releases/);
+});
