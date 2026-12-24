@@ -2023,6 +2023,7 @@ name = "mukhbir-core"
 version = "0.1.0"
 dependencies = [
  "maxminddb",
+ "mukhbir-ipc",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2045,6 +2046,13 @@ name = "mukhbir-helper"
 version = "0.1.0"
 dependencies = [
  "mukhbir-firewall",
+]
+
+[[package]]
+name = "mukhbir-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
