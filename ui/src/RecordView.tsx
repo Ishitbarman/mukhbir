@@ -12,13 +12,18 @@ interface Props {
 /** Reads something again and again. A slow old answer never replaces a newer one. */
 function useNewest<T>(read: () => Promise<T>, show: (answer: T) => void, fail: (error: unknown) => void) {
   const newest = useRef(0);
+  const applied = useRef(0);
   const handlers = useRef({ show, fail });
   useEffect(() => {
     handlers.current = { show, fail };
   });
   return useCallback(() => {
     const own = ++newest.current;
-    const ifNewest = (action: () => void) => own === newest.current && action();
+    const ifNewest = (action: () => void) => {
+      if (own <= applied.current) return;
+      applied.current = own;
+      action();
+    };
     return read().then(
       (answer) => ifNewest(() => handlers.current.show(answer)),
       (error: unknown) => ifNewest(() => handlers.current.fail(error)),
@@ -37,7 +42,11 @@ export function RecordView({ source, latest }: Props) {
   const showProblem = (error: unknown) => setProblem(String(error));
   const readStatus = useNewest(source.recordingStatus, setStatus, showProblem);
   const readSaved = useNewest(source.recordings, setSaved, showProblem);
-  useEffect(() => void readStatus(), [readStatus, latest]);
+  useEffect(() => {
+    void readStatus();
+    const timer = setInterval(() => void readStatus(), 1000);
+    return () => clearInterval(timer);
+  }, [readStatus]);
   useEffect(() => void readSaved(), [readSaved]);
 
   // One connection stands for each app.

@@ -949,3 +949,15 @@ test("a recording that couldn't be saved can be saved again", async () => {
   expect(sent).toHaveBeenLastCalledWith("stop_recording", undefined);
   expect(screen.getByRole("article")).toBeTruthy();
 });
+
+test("a slow status still arrives", async () => {
+  const usual = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) =>
+    command === "recording_status"
+      ? new Promise((resolve) => setTimeout(() => resolve(recording), 1500))
+      : usual(command, args),
+  );
+  await openRecord();
+  await wait(4000);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start recording" }).disabled).toBe(false);
+});

@@ -160,7 +160,13 @@ impl Monitor {
                 })
             }
             // Nothing is saved here. A failed look doesn't mean that connections have ended.
-            Err(error) => Err(error.to_string()),
+            Err(error) => {
+                if let Ok(history) = &mut *history {
+                    // Reports still expire even while Windows can't be read.
+                    let _ = history.expire(now);
+                }
+                Err(error.to_string())
+            }
         };
         *lock(&self.latest) = Some(Latest {
             view,
@@ -252,11 +258,17 @@ impl Monitor {
     }
 
     pub fn recordings(&self) -> Result<Vec<SavedRecording>, String> {
-        self.with_history(|history| history.recordings())
+        self.with_history(|history| {
+            history.expire(now_ms())?;
+            history.recordings()
+        })
     }
 
     pub fn recording(&self, id: i64) -> Result<Option<Report>, String> {
-        self.with_history(|history| history.recording(id))
+        self.with_history(|history| {
+            history.expire(now_ms())?;
+            history.recording(id)
+        })
     }
 
     /// Someone clicked a notification.
@@ -342,7 +354,7 @@ pub fn now_ms() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use mukhbir_core::{ProcessInfo, Signature, Snapshot, TcpConnection, TcpState};
+    use mukhbir_core::{ProcessInfo, Recording, Signature, Snapshot, TcpConnection, TcpState};
     use mukhbir_platform::fake::{FakeCapture, FakeFirewall, FakeSignatures};
 
     use super::*;
@@ -410,6 +422,35 @@ mod tests {
         check(&monitor, &mut capture, NOW + 2000);
         let rows = monitor.search("", false).unwrap().rows;
         assert_eq!((rows.len(), rows[0].started), (1, Some(NOW)));
+    }
+
+    #[test]
+    fn expired_reports_are_deleted_while_capture_is_failing() {
+        let (_folder, monitor) = monitor();
+        let old = Recording {
+            started: 1,
+            stopped: 1000,
+            ..Default::default()
+        };
+        let saved = old.link(&Locations::default());
+        lock(&monitor.history)
+            .as_mut()
+            .unwrap()
+            .save_recording(&saved)
+            .unwrap();
+        let count = || {
+            lock(&monitor.history)
+                .as_ref()
+                .unwrap()
+                .recordings()
+                .unwrap()
+                .len()
+        };
+        assert_eq!(count(), 1);
+        let mut capture = capture();
+        capture.broken = true;
+        check(&monitor, &mut capture, now_ms());
+        assert_eq!(count(), 0);
     }
 
     #[test]

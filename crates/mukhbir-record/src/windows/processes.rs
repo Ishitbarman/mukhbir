@@ -16,10 +16,10 @@ use windows::core::{HSTRING, Owned, PWSTR, Result};
 const MAX_PATH_LENGTH: usize = 32_768;
 
 pub fn running() -> Result<Vec<Running>> {
-    // SAFETY: the call takes no pointers. `Owned` closes the new handle when we're done.
-    let list = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?) };
     // SAFETY: the call takes no pointers.
     let listed = unsafe { GetSystemTimePreciseAsFileTime() };
+    // SAFETY: the call takes no pointers. `Owned` closes the new handle when we're done.
+    let list = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?) };
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
@@ -30,15 +30,19 @@ pub fn running() -> Result<Vec<Running>> {
     while next.is_ok() {
         let pid = entry.th32ProcessID;
         let name = until_zero(&entry.szExeFile);
-        // One that began after the list was made only has the same ID.
-        let process = open(pid).filter(|p| created(**p).is_some_and(|at| at <= ticks(listed)));
-        found.push(Running {
-            pid,
-            // 0 for the few that even an admin can't look at. They never start others.
-            created: process.as_ref().and_then(|p| created(**p)).unwrap_or(0),
-            parent: entry.th32ParentProcessID,
-            program: process.and_then(|p| path(*p)).unwrap_or(name),
-        });
+        let process = open(pid);
+        let made = process.as_ref().and_then(|p| created(**p));
+        // One that began since then has its own event, or took the ID of one that ended. Listing
+        // it as well would count it twice.
+        if made.is_none_or(|made| made <= ticks(listed)) {
+            found.push(Running {
+                pid,
+                // 0 for the few that even an admin can't look at. They never start others.
+                created: made.unwrap_or(0),
+                parent: entry.th32ParentProcessID,
+                program: process.and_then(|p| path(*p)).unwrap_or(name),
+            });
+        }
         // SAFETY: as above.
         next = unsafe { Process32NextW(*list, &mut entry) };
     }

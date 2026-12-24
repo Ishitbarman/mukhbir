@@ -36,6 +36,7 @@ fn main() -> std::process::ExitCode {
 mod windows {
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     use mukhbir_core::{History, Locations, Recording, Report, Server};
@@ -49,6 +50,11 @@ mod windows {
 
     fn text(error: impl std::fmt::Display) -> String {
         error.to_string()
+    }
+
+    /// A PowerShell single-quoted string literal.
+    fn quoted(path: &Path) -> String {
+        format!("'{}'", path.display().to_string().replace('\'', "''"))
     }
 
     #[derive(Default)]
@@ -77,12 +83,9 @@ mod windows {
 
     /// Runs one command in the recording terminal, and waits until it's done.
     fn record(folder: &Path, command: &str, patience: Duration) -> Result<Recording> {
-        let done = folder.join("done.txt");
-        let _ = std::fs::remove_file(&done);
-        let script = format!(
-            "{command}\nSet-Content -LiteralPath '{}' done",
-            done.display()
-        );
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let done = folder.join(format!("done-{}.txt", NEXT.fetch_add(1, Ordering::Relaxed)));
+        let script = format!("{command}\nSet-Content -LiteralPath {} done", quoted(&done));
         let args = [
             "-NoProfile",
             "-NonInteractive",
@@ -122,10 +125,11 @@ mod windows {
     }
 
     fn installs(folder: &Path, history: &mut History, checks: &mut Checks) -> Result<()> {
-        let project = folder.join("project").display().to_string();
+        let project = folder.join("project");
         let install = format!(
-            "Set-Location '{project}'; Remove-Item -Recurse -Force node_modules -ErrorAction Ignore; \
-             npm.cmd install --no-audit --no-fund"
+            "Set-Location {}; Remove-Item -Recurse -Force node_modules -ErrorAction Ignore; \
+             npm.cmd install --no-audit --no-fund",
+            quoted(&project)
         );
         let one = |history: &mut History| -> Result<Report> {
             let recording = record(folder, &install, Duration::from_secs(120))?;
@@ -211,8 +215,8 @@ mod windows {
         let command = format!(
             "$c = [Net.Sockets.TcpClient]::new(); try {{ $c.ConnectAsync('{NOWHERE}', 443).Wait(3000) }} catch {{}}; \
              try {{ $c.ConnectAsync('127.0.0.1', 1).Wait(3000) }} catch {{}}; \
-             & '{}'",
-            script.display()
+             & {}",
+            quoted(&script)
         );
         let recording = record(folder, &command, Duration::from_secs(60))?;
         let seen = recording.events.iter().any(|event| {
@@ -242,9 +246,9 @@ mod windows {
         )
         .map_err(text)?;
         let install = format!(
-            "Set-Location '{}'; npm.cmd install --ignore-scripts --no-audit --no-fund jest webpack \
+            "Set-Location {}; npm.cmd install --ignore-scripts --no-audit --no-fund jest webpack \
              webpack-dev-server eslint typescript vite react react-dom next express @babel/preset-env",
-            project.display()
+            quoted(&project)
         );
         let started = Instant::now();
         let recording = record(folder, &install, Duration::from_secs(300))?;

@@ -273,6 +273,19 @@ mod tests {
     }
 
     #[test]
+    fn expired_reports_are_deleted_without_saving_a_connection() {
+        let (_folder, mut history) = new_history();
+        let name = Some("example.com");
+        history
+            .save_recording(&recorded(NOW, name, "192.0.2.1"))
+            .unwrap();
+        let later = NOW + 91 * DAY_MS;
+        history.expire(later).unwrap();
+        assert!(history.recordings().unwrap().is_empty());
+        assert!(!is_new(&mut history, &recorded(later, name, "192.0.2.1")));
+    }
+
+    #[test]
     fn delete_everything_also_deletes_recordings() {
         let (_folder, mut history) = new_history();
         let name = Some("example.com");

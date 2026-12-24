@@ -167,10 +167,11 @@ impl Recording {
         self.add_lookups(&mut processes);
         let contacts = self.contacts(&processes, locations);
         let unlinked = contacts.iter().filter(|c| c.process.is_none()).count();
+        let missing_roots = self.missing_roots(&processes);
         Linked {
             started: self.started,
             stopped: self.stopped,
-            incomplete: reasons(&self.losses, unlinked, self.has_all_roots(&processes)),
+            incomplete: reasons(&self.losses, unlinked, missing_roots, self.roots.is_empty()),
             processes,
             contacts,
         }
@@ -239,29 +240,66 @@ impl Recording {
     }
 
     fn build_tree(&self, processes: &mut [Process]) {
-        for index in 0..processes.len() {
-            let (before, rest) = processes.split_at_mut(index);
-            let process = &mut rest[0];
-            let find = |pid: u32| owner(before, pid, process.from);
-            let parent = find(process.parent_pid);
-            let creator = process.creator_pid.and_then(find);
-            let is_ours = |index: &usize| before[*index].is_recorded;
-            let is_hidden = |index: usize| before[index].is_hidden;
+        let count = processes.len();
+        let mut chosen_parent = vec![None; count];
+        let mut chosen_creator = vec![None; count];
+        for (index, process) in processes.iter().enumerate() {
+            let found_parent = owner_but(processes, process.parent_pid, process.from, index);
+            let found_creator = process
+                .creator_pid
+                .and_then(|pid| owner_but(processes, pid, process.from, index));
+            let creator = found_creator
+                .filter(|&creator| !reaches(creator, index, &chosen_parent, &chosen_creator));
+            chosen_creator[index] = creator;
+            let parent = found_parent
+                .filter(|&parent| !reaches(parent, index, &chosen_parent, &chosen_creator));
+            chosen_parent[index] = parent;
+        }
+
+        let mut recorded: Vec<bool> = processes
+            .iter()
+            .map(|process| self.roots.contains(&process.id))
+            .collect();
+        let mut hidden: Vec<bool> = processes
+            .iter()
+            .map(|process| self.hidden.contains(&process.id))
+            .collect();
+        loop {
+            let mut changed = false;
+            for index in 0..count {
+                let under = chosen_creator[index]
+                    .filter(|&creator| recorded[creator])
+                    .or(chosen_parent[index].filter(|&parent| recorded[parent]));
+                if under.is_some() && !recorded[index] {
+                    recorded[index] = true;
+                    changed = true;
+                }
+                // Whoever really made it counts first. It can't hide by naming another parent.
+                let owner = chosen_creator[index].or(chosen_parent[index]);
+                if owner.is_some_and(|owner| hidden[owner]) && !hidden[index] {
+                    hidden[index] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for (index, process) in processes.iter_mut().enumerate() {
             process.parent_differs = process
                 .creator_pid
                 .is_some_and(|pid| pid != process.parent_pid);
-            // Whoever really made it counts first. It can't hide by naming another parent.
-            let under = creator.filter(is_ours).or(parent.filter(is_ours));
-            process.is_recorded = self.roots.contains(&process.id) || under.is_some();
-            process.under = under;
-            // Naming our own test as the parent mustn't hide anything either.
-            process.is_hidden |= creator.or(parent).is_some_and(is_hidden);
+            process.is_recorded = recorded[index];
+            process.is_hidden = hidden[index];
+            process.under = chosen_creator[index]
+                .filter(|&creator| recorded[creator])
+                .or(chosen_parent[index].filter(|&parent| recorded[parent]));
         }
     }
 
-    fn has_all_roots(&self, processes: &[Process]) -> bool {
+    fn missing_roots(&self, processes: &[Process]) -> usize {
         let is_known = |root: &ProcessId| processes.iter().any(|process| process.id == *root);
-        !self.roots.is_empty() && self.roots.iter().all(is_known)
+        self.roots.iter().filter(|root| !is_known(root)).count()
     }
 
     fn add_lookups(&self, processes: &mut [Process]) {
@@ -310,9 +348,38 @@ impl Recording {
 /// The newest process with this ID at that moment. It may already have ended, because the last
 /// events of a very short process can come after its end.
 fn owner(processes: &[Process], pid: u32, time: i64) -> Option<usize> {
+    owner_but(processes, pid, time, usize::MAX)
+}
+
+fn owner_but(processes: &[Process], pid: u32, time: i64, skip: usize) -> Option<usize> {
     processes
         .iter()
-        .rposition(|process| process.id.0 == pid && process.from <= time)
+        .enumerate()
+        .rev()
+        .find(|&(index, process)| index != skip && process.id.0 == pid && process.from <= time)
+        .map(|(index, _)| index)
+}
+
+fn reaches(
+    start: usize,
+    target: usize,
+    parent: &[Option<usize>],
+    creator: &[Option<usize>],
+) -> bool {
+    let mut seen = vec![false; parent.len()];
+    let mut next = vec![start];
+    while let Some(index) = next.pop() {
+        if index == target {
+            return true;
+        }
+        if seen[index] {
+            continue;
+        }
+        seen[index] = true;
+        next.extend(parent[index]);
+        next.extend(creator[index]);
+    }
+    false
 }
 
 /// Finds the name behind an address, from the lookups that came before the connection.
@@ -346,7 +413,7 @@ fn is_another_computer(ip: IpAddr) -> bool {
     !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || is_for_everyone)
 }
 
-fn reasons(losses: &Losses, unlinked: usize, has_all_roots: bool) -> Vec<String> {
+fn reasons(losses: &Losses, unlinked: usize, missing_roots: usize, no_roots: bool) -> Vec<String> {
     let mut reasons = Vec::new();
     let mut add = |is_true: bool, reason: String| {
         if is_true {
@@ -357,9 +424,15 @@ fn reasons(losses: &Losses, unlinked: usize, has_all_roots: bool) -> Vec<String>
         losses.ended_early,
         "The recording ended before you stopped it.".into(),
     );
+    add(no_roots, "Mukhbir never saw the terminal start.".into());
+    let missing = if missing_roots == 1 {
+        "one".to_string()
+    } else {
+        missing_roots.to_string()
+    };
     add(
-        !has_all_roots,
-        "Mukhbir never saw the terminal start.".into(),
+        missing_roots > 0,
+        format!("Mukhbir never saw {missing} of the programs it was recording start."),
     );
     let lost = losses.events + losses.dropped;
     add(lost > 0, format!("{} got lost.", count(lost, "event")));
@@ -517,12 +590,11 @@ impl Linked {
                 contact.process == Some(index) && lookup.answers.contains(&contact.to.ip())
             })
         };
-        let lookups = self.processes[index].lookups.iter();
-        sorted(
-            lookups
-                .filter(|l| !contacted(l))
-                .map(|l| safe_label(&l.name)),
-        )
+        // Windows reports IPv4 and IPv6 answers for one name separately, so the name counts.
+        let lookups = &self.processes[index].lookups;
+        let used: HashSet<_> = lookups.iter().filter(contacted).map(|l| &l.name).collect();
+        let unused = lookups.iter().filter(|l| !used.contains(&l.name));
+        sorted(unused.map(|l| safe_label(&l.name)))
     }
 
     fn unrelated(&self) -> Vec<Unrelated> {

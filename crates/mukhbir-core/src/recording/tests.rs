@@ -210,11 +210,61 @@ fn a_connection_without_a_process_makes_it_incomplete() {
 }
 
 #[test]
-fn a_missing_terminal_makes_it_incomplete() {
+fn a_missing_root_makes_it_incomplete() {
     let mut recording = recording(vec![]);
     recording.roots = vec![(10, 999)];
     let report = report(recording);
-    assert_eq!(report.incomplete, ["Mukhbir never saw the terminal start."]);
+    assert_eq!(
+        report.incomplete,
+        ["Mukhbir never saw one of the programs it was recording start."]
+    );
+}
+
+#[test]
+fn every_missing_root_is_counted() {
+    let mut recording = recording(vec![]);
+    recording.roots = vec![TERMINAL, (6, 2), (77, 777), (88, 888)];
+    let report = report(recording);
+    assert_eq!(
+        report.incomplete,
+        ["Mukhbir never saw 2 of the programs it was recording start."]
+    );
+}
+
+#[test]
+fn a_child_starting_with_the_same_time_as_its_parent_stays_in_the_tree() {
+    let report = report(recording(vec![
+        started(30, 300, 60, "child.exe"),
+        started(60, 300, 20, "parent.exe"),
+        connected(310, 30, REGISTRY),
+    ]));
+    assert_eq!(
+        titles(&report),
+        [
+            (0, "powershell.exe"),
+            (1, "npm.exe"),
+            (2, "parent.exe"),
+            (3, "child.exe"),
+        ]
+    );
+    assert_eq!(report.servers[0].processes, [3]);
+}
+
+#[test]
+fn choices_that_name_each_other_do_not_form_a_loop() {
+    let report = report(recording(vec![
+        made_by(60, 30, 300, 20, "first.exe"),
+        made_by(30, 60, 300, 20, "second.exe"),
+    ]));
+    assert_eq!(
+        titles(&report),
+        [
+            (0, "powershell.exe"),
+            (1, "npm.exe"),
+            (2, "second.exe"),
+            (3, "first.exe"),
+        ]
+    );
 }
 
 #[test]
@@ -463,4 +513,15 @@ fn naming_mukhbirs_own_test_as_the_parent_does_not_hide_a_process() {
 fn a_false_parent_is_pointed_out_even_if_the_real_one_is_unknown() {
     let sneaky = made_by(99, 30, 300, 20, "sneaky.exe");
     assert!(report(recording(vec![sneaky])).processes[2].parent_differs);
+}
+
+#[test]
+fn a_name_with_an_unused_second_answer_was_still_contacted() {
+    let report = report(recording(vec![
+        resolved(210, 20, "example.com", "192.0.2.1"),
+        resolved(211, 20, "example.com", "2001:db8::1"),
+        connected(220, 20, REGISTRY),
+    ]));
+    assert_eq!(report.servers[0].name, "example.com");
+    assert!(report.processes[1].only_looked_up.is_empty());
 }

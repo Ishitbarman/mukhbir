@@ -57,6 +57,18 @@ pub struct LiveRecording {
     has_ended: Arc<AtomicBool>,
 }
 
+fn wait(messages: &Receiver<Message>, until: Instant) -> Result<Message, RecordError> {
+    let now = Instant::now();
+    if now >= until {
+        return Err(RecordError::NoEvents);
+    }
+    match messages.recv_timeout(until - now) {
+        Ok(Message::Failed(problem)) => Err(RecordError::Helper(problem)),
+        Ok(Message::Finished(_)) | Err(_) => Err(RecordError::NoEvents),
+        Ok(message) => Ok(message),
+    }
+}
+
 /// `also` is the path of a program that's already running. All of its processes count, because
 /// apps like VS Code have many.
 pub fn begin(
@@ -69,16 +81,7 @@ pub fn begin(
         mut order,
     } = line;
     let mut recording = Recording::default();
-    let wait = |until: Instant| {
-        let left = until.saturating_duration_since(Instant::now());
-        match messages.recv_timeout(left) {
-            Ok(Message::Failed(problem)) => Err(RecordError::Helper(problem)),
-            Ok(Message::Finished(_)) | Err(_) => Err(RecordError::NoEvents),
-            Ok(message) => Ok(message),
-        }
-    };
-
-    if wait(Instant::now() + PATIENCE)? != Message::Listening {
+    if wait(&messages, Instant::now() + PATIENCE)? != Message::Listening {
         return Err(RecordError::NoEvents);
     }
 
@@ -86,7 +89,7 @@ pub fn begin(
     let until = Instant::now() + PATIENCE;
     let (mut saw_start, mut saw_connection) = (false, false);
     while !(saw_start && saw_connection) {
-        if let Message::Event(event) = wait(until)? {
+        if let Message::Event(event) = wait(&messages, until)? {
             match &event.kind {
                 EventKind::Started { process, .. } => {
                     saw_start |= (process.pid, process.created) == test.process;
@@ -106,7 +109,7 @@ pub fn begin(
     }
     let until = Instant::now() + PATIENCE;
     recording.snapshot = loop {
-        match wait(until)? {
+        match wait(&messages, until)? {
             Message::Running(running) => break running,
             Message::Event(event) => recording.events.push(event),
             _ => {}
@@ -410,6 +413,16 @@ mod tests {
             assert_eq!(opened, roots.is_some());
             assert_eq!(result.ok().map(|live| live.stop().unwrap().roots), roots);
         }
+    }
+
+    #[test]
+    fn events_do_not_extend_the_deadline() {
+        let (sender, messages) = channel();
+        sender.send(Message::Listening).unwrap();
+        assert!(matches!(
+            wait(&messages, Instant::now()),
+            Err(RecordError::NoEvents)
+        ));
     }
 
     #[test]
