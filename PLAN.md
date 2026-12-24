@@ -450,6 +450,8 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 **Done when:** a clean Windows virtual machine can install, use, update and uninstall Mukhbir, with no rules left behind.
 **You'll learn:** release engineering. **Main risk:** antivirus false alarms. We publish checksums and report them to the vendors.
 
+**Found in M5:** a virus scanner can keep a new program's files open for a while. Tauri's own installer check took the scanner for Mukhbir, tried to close it, and gave up. Ours looks only for Mukhbir, by its file name, so it also closes a copy that runs from another folder.
+
 ### M7: Linux launch
 - Add `/proc` capture, then an eBPF helper for Install Watch and domains.
 - Ship `.deb` and AppImage, starting with Ubuntu. No signing cost.
