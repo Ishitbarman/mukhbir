@@ -68,6 +68,7 @@ mod windows {
         let mut history = History::open(&folder.join("history.db")).map_err(text)?;
         let mut checks = Checks::default();
         installs(&folder, &mut history, &mut checks)?;
+        crash(&folder, &mut checks)?;
         limits(&folder, &mut checks)?;
         stress(&folder, &mut history, &mut checks)?;
         checks.check(is_session_gone(), "no trace session is left behind");
@@ -177,6 +178,27 @@ mod windows {
         checks.check(
             again.is_some_and(|s| !s.is_new),
             "the second time, the server isn't new",
+        );
+        Ok(())
+    }
+
+    /// The helper ends without cleaning up. `limits` then records again, right after this.
+    fn crash(folder: &Path, checks: &mut Checks) -> Result<()> {
+        let kill = "Stop-Process -Name mukhbir-helper -Force; Start-Sleep 5";
+        let recording = record(folder, kill, Duration::from_secs(60))?;
+        let report = recording
+            .link(&Locations::default())
+            .report(&Default::default());
+        checks.check(
+            report
+                .incomplete
+                .first()
+                .is_some_and(|reason| reason.contains("ended before")),
+            "a crashed helper makes the report incomplete",
+        );
+        checks.check(
+            !is_session_gone(),
+            "a crash really leaves a trace session behind",
         );
         Ok(())
     }

@@ -4,7 +4,7 @@
 
 Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your computer are online and where they connect.
 
-> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, keeps a history, tells you when something new goes online, and can block an app. See [PLAN.md](PLAN.md) for what's next.
+> **Early development.** There is no download yet. It currently runs on Windows, from source. It shows live TCP connections on a globe and in a list, keeps a history, tells you when something new goes online, can block an app, and can record what an install does. See [PLAN.md](PLAN.md) for what's next.
 
 ## Privacy
 
@@ -15,13 +15,16 @@ Mukhbir (Hindi for "informer") is a desktop app that shows which apps on your co
 - Mukhbir reads the command line of programs like `node` and `python` to find the name of the script. It keeps the script's path and package name, never the rest of the command line.
 - The globe is drawn from a map inside the app. You choose your home country yourself, so Mukhbir never has to look up where you are.
 - To see who made an app, Mukhbir reads the signature in its file. It never contacts certificate servers.
-- It runs without admin rights. Only blocking an app and undoing it need them, and Windows asks you each time.
+- It runs without admin rights. Only blocking an app, undoing that and recording an install need them, and Windows asks you each time.
 
 ## What it can't see yet
 
 - Connections that open and close in under a second can be missed.
 - It shows which apps can use UDP, but not who they talk to. Many browsers use UDP for part of their traffic.
 - It shows the network owner, such as "Cloudflare, Inc.", but not the website name.
+
+A recording with Install Watch does show all three.
+
 - Locations are approximate. A server's registered country can differ from where it really is.
 - Windows hides the path and script of some system programs unless an app has admin rights.
 
@@ -64,6 +67,19 @@ To remove every block without Mukhbir, open PowerShell as an admin and run:
 Get-NetFirewallRule -Group Mukhbir | Remove-NetFirewallRule
 ```
 
+## Install Watch
+
+Installing a package or an extension can run other people's code. **Install Watch** opens a terminal, records everything you install in it, and shows which programs ran and which servers they contacted. New servers come first.
+
+- Windows asks for permission, because only an admin may listen to its live events. The terminal itself has no admin rights.
+- Before the terminal opens, Mukhbir tests that it really sees a program start and connect. If it doesn't, nothing is recorded and it says why.
+- If anything got lost, the report says **INCOMPLETE** at the top, and never says that nothing was new.
+- "New" means never seen by Mukhbir, so your first few recordings will call almost everything new.
+- It shows where connections went, never what was sent. It can't see connections that nobody answered, work handed to something that was already running, or what happens after you press **Stop**.
+- You can save a report in Downloads, after seeing the exact text. It leaves out your other apps and the name of your home folder.
+
+Reports are deleted after 90 days.
+
 ## Run it from source
 
 You need Windows 10 or 11, [Node.js](https://nodejs.org) 26, [Rust](https://rustup.rs), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
@@ -87,7 +103,7 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
 
-The tests that change the real firewall are skipped here. They run on GitHub's throwaway computers.
+The tests that change the real firewall or record real installs are skipped here. They run on GitHub's throwaway computers.
 
 This repo has checks that stop private details, such as real IP addresses, from being committed. To turn them on:
 
