@@ -4,7 +4,9 @@ members = [
   "crates/mukhbir-core",
   "crates/mukhbir-firewall",
   "crates/mukhbir-helper",
+  "crates/mukhbir-ipc",
   "crates/mukhbir-platform",
+  "crates/mukhbir-record",
   "src-tauri",
 ]
 
@@ -18,6 +20,8 @@ publish = false
 [workspace.dependencies]
 mukhbir-core = { path = "crates/mukhbir-core" }
 mukhbir-firewall = { path = "crates/mukhbir-firewall" }
+mukhbir-ipc = { path = "crates/mukhbir-ipc" }
+mukhbir-record = { path = "crates/mukhbir-record" }
 mukhbir-platform = { path = "crates/mukhbir-platform" }
 maxminddb = "0.34.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }

@@ -10,6 +10,7 @@ import { overview } from "./globe/destinations";
 import type { Overview } from "./globe/destinations";
 import { COUNTRIES, countryName } from "./globe/places";
 import { HistoryView } from "./HistoryView";
+import { RecordView } from "./RecordView";
 import { UdpTable } from "./UdpTable";
 import { count, countries, grouped, matches, placeLabel } from "./rows";
 import { realSource } from "./source";
@@ -18,7 +19,7 @@ import type { ConnectionRow, LiveView, Settings } from "./types";
 import { useSystemCalm } from "./useCalm";
 import { useLiveView } from "./useLiveView";
 
-const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP", alerts: "Alerts", blocked: "Blocked" } as const;
+const TABS = { globe: "Globe", live: "Live", history: "History", udp: "UDP", record: "Install Watch", alerts: "Alerts", blocked: "Blocked" } as const;
 type Tab = keyof typeof TABS;
 const PLACEHOLDERS: Partial<Record<Tab, string>> = { alerts: "Search alerts and apps", blocked: "Search blocked apps" };
 
@@ -154,7 +155,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
               onChange={(reduceMotion) => change({ reduceMotion })}
             />
           </>
-        ) : (
+        ) : tab === "record" ? null : (
           <input
             type="search"
             aria-label="Search"
@@ -208,6 +209,7 @@ function Workspace({ source, isDemo, onDemo }: WorkspaceProps) {
           )}
           {tab === "alerts" && <AlertsView source={source} search={search} latest={view} />}
           {tab === "blocked" && <BlockedView source={source} search={search} latest={view} />}
+          {tab === "record" && <RecordView source={source} latest={view} />}
           {showsNow && live.status === "loading" && <p className="notice">Reading connections…</p>}
           {showsNow && live.status === "failed" && (
             <p className="notice" role="alert">

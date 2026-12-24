@@ -1,7 +1,17 @@
 // Made-up connections, for screenshots. Nothing here comes from this computer, and nothing
 // here can reach the real history: this file never talks to the Rust side.
 import type { Source } from "./source";
-import type { AlertRow, BlockedApp, BlockPreview, ConnectionRow, KnownApp, ListenerRow, Settings } from "./types";
+import type {
+  AlertRow,
+  BlockedApp,
+  BlockPreview,
+  ConnectionRow,
+  KnownApp,
+  ListenerRow,
+  RecordedProcess,
+  Report,
+  Settings,
+} from "./types";
 
 interface Script {
   path: string;
@@ -158,6 +168,64 @@ function demoPreview(name: string, path: string, number: number): BlockPreview {
   };
 }
 
+/** A made-up package whose install script contacts a server of its own. */
+function demoReport(started: number, stopped: number): Report {
+  const process = (depth: number, title: string, servers: number[]): RecordedProcess => ({
+    parent: depth === 0 ? null : depth - 1,
+    depth,
+    title,
+    path: `C:\\Demo\\${title}`,
+    scriptPath: null,
+    started,
+    ended: stopped,
+    parentDiffers: false,
+    servers,
+    onlyLookedUp: [],
+  });
+  const server = {
+    domainSource: "dns",
+    ports: [443],
+    homeNetwork: false,
+    note: null,
+  };
+  return {
+    started,
+    stopped,
+    incomplete: [],
+    summary: ["4 programs ran, and contacted 2 servers.", "1 server is new: Mukhbir had never seen it before."],
+    servers: [
+      {
+        ...server,
+        name: "stats.confetti.example",
+        domain: "stats.confetti.example",
+        ips: ["203.0.113.77"],
+        owners: ["Example Cloud"],
+        countries: ["Singapore"],
+        isNew: true,
+        note: "New site on a network you've used before (Example Cloud).",
+        processes: [3],
+      },
+      {
+        ...server,
+        name: "packages.example",
+        domain: "packages.example",
+        ips: ["192.0.2.60"],
+        owners: ["Sample Networks"],
+        countries: ["Germany"],
+        isNew: false,
+        processes: [1],
+      },
+    ],
+    processes: [
+      process(0, "powershell.exe", []),
+      process(1, "node: npm", [1]),
+      process(2, "node: confetti", []),
+      process(3, "node: report.js", [0]),
+    ],
+    unrelated: [{ title: lantern.title, path: lantern.path, servers: ["news.example"] }],
+  };
+}
+
 /** Every time a demo connection was open between two moments, in seconds. */
 function visits({ every, open = 0 }: Demo, index: number, from: number, to: number) {
   if (every === undefined) return [{ round: 0, start: from, end: Infinity }];
@@ -187,6 +255,9 @@ export function createDemo(clock: () => number = Date.now): Source {
     isProblem: false,
   });
   let blocked = [block(demoPreview("Confetti Updater.exe", "C:\\Demo\\Confetti Updater.exe", rules), begin)];
+  let recordingSince: number | null = null;
+  let reports: { id: number; report: Report }[] = [];
+  const findReport = (id: number) => reports.find((saved) => saved.id === id)?.report;
   const isBlocked = (path: string | null) => blocked.some(({ rule }) => rule.program === path);
 
   const all = () => {
@@ -221,6 +292,7 @@ export function createDemo(clock: () => number = Date.now): Source {
     deleteEverything: () => {
       begin = clock();
       alerts = [];
+      reports = [];
       known = known.map((app) => ({ ...app, baseline: true, muted: false, firstSeen: begin }));
       return Promise.resolve();
     },
@@ -258,6 +330,36 @@ export function createDemo(clock: () => number = Date.now): Source {
       blocked = blocked.filter((app) => app.id !== id);
       return Promise.resolve();
     },
+    recordingStatus: () =>
+      Promise.resolve({
+        state: recordingSince === null ? "idle" : "recording",
+        since: recordingSince,
+        hasEnded: false,
+        problem: null,
+      }),
+    // No terminal opens, and nothing is recorded.
+    startRecording: () => {
+      recordingSince = clock();
+      return Promise.resolve();
+    },
+    stopRecording: () => {
+      const saved = { id: reports.length + 1, report: demoReport(recordingSince ?? clock(), clock()) };
+      recordingSince = null;
+      reports = [saved, ...reports];
+      return Promise.resolve(saved);
+    },
+    recordings: () => Promise.resolve(reports.map(({ id, report: { started, stopped } }) => ({ id, started, stopped }))),
+    recording: (id) => {
+      const report = findReport(id);
+      return report ? Promise.resolve(report) : Promise.reject(new Error("that report is gone"));
+    },
+    recordingText: (id) => {
+      const report = findReport(id);
+      return report
+        ? Promise.resolve(["Mukhbir Install Watch report (demo)", ...report.summary].join("\n"))
+        : Promise.reject(new Error("that report is gone"));
+    },
+    exportRecording: () => Promise.reject(new Error("the demo saves no files")),
     // Demo mode must not change what Windows does.
     startWithWindows: () => Promise.resolve(null),
     setStartWithWindows: () => Promise.resolve(),

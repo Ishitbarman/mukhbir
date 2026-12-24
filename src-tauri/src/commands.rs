@@ -4,12 +4,13 @@
 
 use std::sync::Arc;
 
-use mukhbir_core::{Alerts, HistoryPage, Settings};
-use tauri::{AppHandle, State, Window};
+use mukhbir_core::{Alerts, HistoryPage, Report, SavedRecording, Settings};
+use tauri::{AppHandle, Manager, State, Window};
 
 use crate::autostart;
 use crate::blocks::{BlockedApps, Preview};
 use crate::monitor::{LiveView, Monitor};
+use crate::recorder::{Finished, Recordings, Status};
 
 #[tauri::command(async)]
 pub fn live_view(monitor: State<'_, Arc<Monitor>>) -> Result<Option<LiveView>, String> {
@@ -27,8 +28,8 @@ pub fn search_history(
 
 /// The window asks "are you sure?" first.
 #[tauri::command(async)]
-pub fn delete_everything(monitor: State<'_, Arc<Monitor>>) -> Result<(), String> {
-    monitor.delete_everything()
+pub fn delete_everything(recordings: State<'_, Recordings>) -> Result<(), String> {
+    recordings.delete_everything()
 }
 
 #[tauri::command(async)]
@@ -86,6 +87,57 @@ pub fn unblock_app(
     id: String,
 ) -> Result<(), String> {
     monitor.blocks.unblock(&id, handle(&window))
+}
+
+#[tauri::command(async)]
+pub fn recording_status(recordings: State<'_, Recordings>) -> Status {
+    recordings.status()
+}
+
+/// Windows asks the user first. It answers once the terminal is open.
+#[tauri::command(async)]
+pub fn start_recording(
+    recordings: State<'_, Recordings>,
+    window: Window,
+    also_row: Option<String>,
+) -> Result<(), String> {
+    recordings.start(also_row.as_deref(), handle(&window))
+}
+
+#[tauri::command(async)]
+pub fn stop_recording(recordings: State<'_, Recordings>) -> Result<Finished, String> {
+    recordings.stop()
+}
+
+#[tauri::command(async)]
+pub fn recordings(recordings: State<'_, Recordings>) -> Result<Vec<SavedRecording>, String> {
+    recordings.list()
+}
+
+#[tauri::command(async)]
+pub fn recording(recordings: State<'_, Recordings>, id: i64) -> Result<Report, String> {
+    recordings.report(id)
+}
+
+/// Shows exactly what `export_recording` would save.
+#[tauri::command(async)]
+pub fn recording_text(recordings: State<'_, Recordings>, id: i64) -> Result<String, String> {
+    recordings.text(id)
+}
+
+/// Saves it in Downloads and answers with the path. The window can't choose another place.
+#[tauri::command(async)]
+pub fn export_recording(
+    app: AppHandle,
+    recordings: State<'_, Recordings>,
+    id: i64,
+) -> Result<String, String> {
+    let folder = app
+        .path()
+        .download_dir()
+        .map_err(|error| error.to_string())?;
+    let path = recordings.export(id, &folder)?;
+    Ok(path.display().to_string())
 }
 
 /// Without it, the question from Windows could open behind the window.

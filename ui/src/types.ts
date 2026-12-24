@@ -157,3 +157,61 @@ export interface BlockedApps {
   apps: BlockedApp[];
   canChange: boolean;
 }
+
+export interface RecordingStatus {
+  state: "idle" | "starting" | "recording" | "finishing" | "unsaved";
+  since: number | null;
+  /** It stopped by itself, so something went wrong. */
+  hasEnded: boolean;
+  /** Why this copy can't record. */
+  problem: string | null;
+}
+
+export interface SavedRecording {
+  id: number;
+  started: number;
+  stopped: number;
+}
+
+/** One place that an install contacted. */
+export interface RecordedServer {
+  /** The domain if Mukhbir is sure enough of it, otherwise the address. */
+  name: string;
+  domain: string | null;
+  domainSource: string | null;
+  ips: string[];
+  ports: number[];
+  owners: string[];
+  countries: string[];
+  homeNetwork: boolean;
+  isNew: boolean;
+  note: string | null;
+  /** Places in the list of processes. */
+  processes: number[];
+}
+
+export interface RecordedProcess {
+  parent: number | null;
+  depth: number;
+  title: string;
+  path: string | null;
+  scriptPath: string | null;
+  started: number;
+  ended: number | null;
+  /** Another program made it than the one it names as its parent. */
+  parentDiffers: boolean;
+  /** Places in the list of servers. */
+  servers: number[];
+  onlyLookedUp: string[];
+}
+
+export interface Report {
+  started: number;
+  stopped: number;
+  /** Why something may be missing. Empty when nothing was lost. */
+  incomplete: string[];
+  summary: string[];
+  servers: RecordedServer[];
+  processes: RecordedProcess[];
+  unrelated: { title: string; path: string | null; servers: string[] }[];
+}

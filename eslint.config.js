@@ -16,6 +16,10 @@ export default defineConfig([
     languageOptions: { globals: { AbortSignal: "readonly", Buffer: "readonly", console: "readonly", fetch: "readonly", process: "readonly" } },
   },
   {
+    files: ["tests/fixtures/**/*.js"],
+    languageOptions: { sourceType: "commonjs", globals: { __dirname: "readonly", process: "readonly", require: "readonly" } },
+  },
+  {
     // Names come from other programs, so they must never be treated as HTML.
     files: ["ui/**/*.tsx"],
     rules: {

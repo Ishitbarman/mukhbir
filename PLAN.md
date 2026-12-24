@@ -104,6 +104,8 @@ I considered Windows job objects, but their [messages aren't guaranteed to arriv
 - Work handed to something already running: a Windows service, a scheduled task, Docker or WSL.
 - Anything that happens after you press stop, including code that runs only when you first use the package.
 - What was sent. It shows the destination, not the data.
+- Connections that nobody answers. Windows doesn't report them. If the program looked up a name first, the report shows that name.
+- The script name of a program that lives only a few milliseconds. The program itself is always listed.
 - Bad traffic to a normal-looking server, such as GitHub or the npm registry.
 
 "Never seen before" means **never seen by Mukhbir**. Until you've made a few recordings, it will overstate what's new, and the report will say so.
@@ -408,6 +410,8 @@ Not tested: a long, busy recording. M5 covers that. The code stays on the `etw-t
 8. Clean up leftover trace sessions after a crash.
 9. Stress test: record a large `npm install` with hundreds of packages and report the lost events. If any are lost, tune the ETW buffer sizes and repeat.
 
+**How the helper and the app talk:** two one-way pipes, one for events and one for orders, because one Windows pipe can't easily do both at the same moment. The only two orders are "list what is running" and "stop", each one byte. The app checks that it talks to the helper it started. The helper checks that it talks to the `mukhbir.exe` installed beside it.
+
 **Done when**
 - You record an install of our test package, whose approved script starts a child process that contacts one known server and exits immediately. The report names that server and shows the full chain.
 - A second recording no longer calls it new.
@@ -445,6 +449,8 @@ Even a paid certificate [doesn't remove SmartScreen warnings straight away](http
 
 **Done when:** a clean Windows virtual machine can install, use, update and uninstall Mukhbir, with no rules left behind.
 **You'll learn:** release engineering. **Main risk:** antivirus false alarms. We publish checksums and report them to the vendors.
+
+**Found in M5:** a virus scanner can keep a new program's files open for a while. Tauri's own installer check took the scanner for Mukhbir, tried to close it, and gave up. Ours looks only for Mukhbir, by its file name, so it also closes a copy that runs from another folder.
 
 ### M7: Linux launch
 - Add `/proc` capture, then an eBPF helper for Install Watch and domains.
@@ -564,6 +570,6 @@ Mukhbir **cannot**:
 It's a visibility tool, not an antivirus.
 
 **Not confirmed yet**
-- Whether a long, busy recording loses events. *Tested in M5.*
+- ~~Whether a long, busy recording loses events.~~ On GitHub's Windows computer, an `npm install` of 570 packages lost none, with up to 256 buffers of 64 KB. Windows sends only the seven kinds of events we use, which keeps the load small.
 - Whether SignPath accepts our bundled CC BY data. *Asked in M6.*
 - Whether Apple's Network Extension strictly needs the paid programme. I expect so, but the page I read didn't state it clearly.

@@ -23,6 +23,36 @@ Function MarkInstaller
   System::Call 'kernel32::SetEnvironmentVariable(t "MUKHBIR_INSTALLER", t "1")'
 FunctionEnd
 
+!define HOOKS_FOLDER "${__FILEDIR__}"
+
+; A file that another program has open can't be replaced, but it can be renamed. Windows deletes it
+; when that program is done with it.
+!macro MoveAsideIfOpen file
+  ${If} ${FileExists} "${file}"
+    ClearErrors
+    FileOpen $R1 "${file}" a
+    ${If} ${Errors}
+      GetTempFileName $R2 "$INSTDIR"
+      Delete $R2
+      Rename "${file}" $R2
+      Delete /REBOOTOK $R2
+    ${Else}
+      FileClose $R1
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+!macroend
+
+; This comes before Tauri's own check, in both the installer and the uninstaller.
+!macro NSIS_HOOK_PREINSTALL
+  !macroundef CheckIfAppIsRunning
+  !include "${HOOKS_FOLDER}\installer-running.nsh"
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro MoveAsideIfOpen "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro MoveAsideIfOpen "$INSTDIR\mukhbir-helper.exe"
+  !insertmacro MoveAsideIfOpen "$INSTDIR\uninstall.exe"
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   ReadEnvStr $0 "MUKHBIR_INSTALLER"
   ${If} $UpdateMode <> 1

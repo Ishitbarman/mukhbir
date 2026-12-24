@@ -8,6 +8,7 @@ mod identity;
 mod label;
 mod location;
 mod process;
+mod recording;
 mod script;
 mod settings;
 mod signature;
@@ -18,12 +19,13 @@ pub use block::{block_failed_notice, block_status, block_warnings, file_name};
 pub use connection::{TcpConnection, TcpState, UdpListener};
 pub use history::{
     ActiveBlock, AlertRow, Alerts, BlockFacts, History, HistoryError, HistoryPage, KEEP_DAYS,
-    KnownApp, Notice, SignatureRequest,
+    KnownApp, Notice, SavedRecording, SignatureRequest,
 };
 pub use identity::same_file;
 pub use label::{safe_label, safe_path};
 pub use location::{Location, Locations};
 pub use process::{ProcessInfo, Script, Snapshot};
+pub use recording::{Known, Linked, ProcessId, Recording, Report, Server, TreeProcess, Unrelated};
 pub use script::{ScriptHost, script_argument};
 pub use settings::Settings;
 pub use signature::Signature;

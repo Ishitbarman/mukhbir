@@ -48,6 +48,25 @@ jobs:
         env:
           MUKHBIR_CHANGE_FIREWALL: "1"
 
+  record:
+    name: Install Watch (records real installs)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      # The same npm as on a real computer, which asks before it runs install scripts.
+      - run: npm install --global npm@12.2.3
+      - run: ./scripts/test-record.ps1
+        env:
+          MUKHBIR_RECORD: "1"
+
   installer:
     name: Installer (install, block, update, uninstall)
     runs-on: windows-latest

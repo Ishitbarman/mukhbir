@@ -4,7 +4,10 @@ use mukhbir_core::{Signature, Snapshot};
 
 use mukhbir_firewall::{FirewallError, Rule, RuleId};
 
-use crate::{Capture, CaptureError, Change, ChangeError, Firewall, Signatures};
+use crate::{
+    Capture, CaptureError, Change, ChangeError, Firewall, LiveRecording, RecordError, Recorder,
+    Signatures,
+};
 
 pub struct UnsupportedCapture;
 
@@ -17,6 +20,16 @@ impl Capture for UnsupportedCapture {
 impl Signatures for UnsupportedCapture {
     fn read(&self, _: &str) -> Signature {
         Signature::NotChecked
+    }
+}
+
+impl Recorder for UnsupportedCapture {
+    fn can_record(&self) -> Result<(), RecordError> {
+        Err(RecordError::Unsupported)
+    }
+
+    fn start(&self, _: Option<&str>, _: isize) -> Result<LiveRecording, RecordError> {
+        Err(RecordError::Unsupported)
     }
 }
 

@@ -85,3 +85,20 @@ test("after deleting, what is online counts as known without an alert", async ()
   expect(known.length).toBeGreaterThan(0);
   expect(known.every(({ baseline }) => baseline)).toBe(true);
 });
+
+test("a demo recording is made up, and is deleted with everything else", async () => {
+  const { demo, wait } = demoAt();
+  await demo.startRecording(null);
+  expect((await demo.recordingStatus()).state).toBe("recording");
+  wait(20);
+  const { id, report } = await demo.stopRecording();
+  for (const { name, ips } of report.servers) {
+    expect(name).toMatch(/\.example$/);
+    for (const ip of ips) expect(ip).toMatch(/^(192\.0\.2|198\.51\.100|203\.0\.113)\./);
+  }
+  expect(await demo.recording(id)).toEqual(report);
+  await expect(demo.exportRecording(id)).rejects.toThrow("no files");
+  await demo.deleteEverything();
+  expect(await demo.recordings()).toEqual([]);
+  await expect(demo.recordingText(id)).rejects.toThrow("gone");
+});

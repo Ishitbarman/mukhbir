@@ -7,6 +7,7 @@ mod autostart;
 mod blocks;
 mod commands;
 mod monitor;
+mod recorder;
 mod window;
 
 use std::path::PathBuf;
@@ -16,8 +17,14 @@ use mukhbir_core::Locations;
 use tauri::{App, Manager};
 
 use monitor::Monitor;
+use recorder::Recordings;
 
 fn main() {
+    // Install Watch starts Mukhbir once more to test itself. That one needs no window.
+    #[cfg(windows)]
+    if mukhbir_platform::ran_self_test() {
+        return;
+    }
     tauri::Builder::default()
         // Must come first. A second start only opens the window of the first one.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -38,17 +45,29 @@ fn main() {
             commands::preview_block,
             commands::block_app,
             commands::unblock_app,
+            commands::recording_status,
+            commands::start_recording,
+            commands::stop_recording,
+            commands::recordings,
+            commands::recording,
+            commands::recording_text,
+            commands::export_recording,
             commands::start_with_windows,
             commands::set_start_with_windows
         ])
         .setup(|app| {
             // The "local" folder, because the roaming one can be copied to other computers.
             let history_file = app.path().app_local_data_dir()?.join("history.db");
-            let locations = Locations::open(&location_folder(app)?);
+            let locations = Arc::new(Locations::open(&location_folder(app)?));
             let (monitor, requests) =
                 Monitor::new(history_file, mukhbir_platform::system_firewall());
             let monitor = Arc::new(monitor);
             app.manage(monitor.clone());
+            app.manage(Recordings::new(
+                mukhbir_platform::system_recorder(),
+                monitor.clone(),
+                locations.clone(),
+            ));
 
             window::add_tray_icon(app)?;
             window::open_alerts_on_click(app, monitor.clone())?;

@@ -14,9 +14,11 @@ use crate::{ConnectionRow, Location, Observed, ProcessInfo, Script, Settings, Tc
 
 mod alerts;
 mod blocks;
+mod recordings;
 
 pub use alerts::{AlertRow, Alerts, KnownApp, Notice, SignatureRequest};
 pub use blocks::{ActiveBlock, BlockFacts};
+pub use recordings::SavedRecording;
 
 /// Connections are deleted this many days after they end.
 pub const KEEP_DAYS: i64 = 90;
@@ -24,7 +26,7 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How often "still open" is saved. Saving it every second would wear the disk for nothing.
 const SAVE_EVERY_MS: i64 = 30 * 1000;
 const PAGE_SIZE: usize = 200;
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 const PROTOCOL: &str = "tcp";
 const SOURCE: &str = "poll";
 
@@ -228,11 +230,7 @@ impl History {
             )?;
         }
         if clean_up {
-            deleted = transaction.execute(
-                "DELETE FROM connections WHERE ended < ?1",
-                [now - KEEP_DAYS * DAY_MS],
-            )?;
-            deleted += alerts::clean_up(&transaction, now)?;
+            deleted = delete_old(&transaction, now)?;
         }
         transaction.commit()?;
 
@@ -243,6 +241,22 @@ impl History {
         if clean_up {
             self.next_cleanup = now + DAY_MS;
         }
+        if deleted > 0 {
+            self.empty_log()?;
+        }
+        Ok(())
+    }
+
+    /// Deletes what has been kept long enough. Unlike `record`, this doesn't need a successful
+    /// look at what is open.
+    pub fn expire(&mut self, now: i64) -> Result<(), HistoryError> {
+        if now < self.next_cleanup {
+            return Ok(());
+        }
+        let transaction = self.database.transaction()?;
+        let deleted = delete_old(&transaction, now)?;
+        transaction.commit()?;
+        self.next_cleanup = now + DAY_MS;
         if deleted > 0 {
             self.empty_log()?;
         }
@@ -317,7 +331,7 @@ impl History {
         transaction.execute_batch(
             "DELETE FROM connections; DELETE FROM scripts; DELETE FROM apps; DELETE FROM first_seen;
              DELETE FROM settings; DELETE FROM alerts; DELETE FROM signatures; DELETE FROM muted;
-             DELETE FROM firewall_rules;",
+             DELETE FROM firewall_rules; DELETE FROM recordings; DELETE FROM domain_networks;",
         )?;
         transaction.commit()?;
         self.open.clear();
@@ -334,6 +348,16 @@ impl History {
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
+}
+
+fn delete_old(transaction: &Transaction, now: i64) -> Result<usize, HistoryError> {
+    let mut deleted = transaction.execute(
+        "DELETE FROM connections WHERE ended < ?1",
+        [now - KEEP_DAYS * DAY_MS],
+    )?;
+    deleted += alerts::clean_up(transaction, now)?;
+    deleted += recordings::clean_up(transaction, now)?;
+    Ok(deleted)
 }
 
 fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
@@ -356,6 +380,9 @@ fn upgrade(database: &mut Connection) -> Result<(), HistoryError> {
     }
     if version < 5 {
         transaction.execute_batch(include_str!("history_5.sql"))?;
+    }
+    if version < 6 {
+        transaction.execute_batch(include_str!("history_6.sql"))?;
     }
     transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;

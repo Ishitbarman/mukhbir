@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { LINE_STAYS_MS } from "./globe/look";
 import { row } from "./testing";
-import type { Alerts, BlockedApp, BlockPreview, FirewallRule, ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
+import type { Report, RecordingStatus, Alerts, BlockedApp, BlockPreview, FirewallRule, ConnectionRow, HistoryPage, LiveView, Settings } from "./types";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -25,6 +25,8 @@ const alerts = vi.fn<() => Promise<Alerts>>();
 let blocked: BlockedApp[] = [];
 let canChange = true;
 const blockedApps = vi.fn<() => Promise<{ apps: BlockedApp[]; canChange: boolean }>>();
+let recording: RecordingStatus;
+let saved: { id: number; started: number; stopped: number }[] = [];
 /** Every other command, with what was sent along. */
 const sent = vi.fn<(command: string, args: unknown) => Promise<unknown>>();
 
@@ -69,6 +71,8 @@ beforeEach(() => {
   sent.mockReset().mockResolvedValue(null);
   blocked = [];
   canChange = true;
+  recording = { state: "idle", since: null, hasEnded: false, problem: null };
+  saved = [];
   blockedApps.mockReset().mockImplementation(() => Promise.resolve({ apps: blocked, canChange }));
   // The test browser has no canvas, and never scrolls or changes size.
   Element.prototype.scrollIntoView = vi.fn();
@@ -87,6 +91,11 @@ beforeEach(() => {
     if (command === "save_settings") return saveSettings((args as { settings: Settings }).settings);
     if (command === "alerts") return alerts();
     if (command === "blocked_apps") return blockedApps();
+    if (command === "recording_status") return Promise.resolve(recording);
+    if (command === "recordings") return Promise.resolve(saved);
+    if (["start_recording", "stop_recording", "recording", "recording_text", "export_recording"].includes(command)) {
+      return sent(command, args);
+    }
     if (["block_app", "unblock_app", "preview_block", "dismiss_alerts", "mute_app", "start_with_windows", "set_start_with_windows"].includes(command)) {
       return sent(command, args);
     }
@@ -783,4 +792,185 @@ test("after deleting everything, blocked apps are listed with a way to undo them
   click("Undo blocks…");
   await wait(0);
   expect(screen.getByRole("button", { name: "Undo the block of demo.exe" })).toBeTruthy();
+});
+
+const report = (changes: Partial<Report> = {}): Report => ({
+  started: 0,
+  stopped: 1000,
+  incomplete: [],
+  summary: ["2 programs ran, and contacted 1 server."],
+  servers: [
+    {
+      name: "example.com", domain: "example.com", domainSource: "dns", ips: ["192.0.2.1"], ports: [443], owners: ["Example Net"],
+      countries: ["Exampleland"], homeNetwork: false, isNew: true, note: null, processes: [1],
+    },
+  ],
+  processes: ["powershell.exe", "node: demo"].map((title, depth) => ({
+    parent: depth ? 0 : null, depth, title, path: null, scriptPath: null, started: 0, ended: null, parentDiffers: false,
+    servers: depth ? [0] : [], onlyLookedUp: [],
+  })),
+  unrelated: [{ title: "Browser.exe", path: null, servers: ["news.example"] }],
+  ...changes,
+});
+
+async function openRecord() {
+  await openGlobe();
+  click("Install Watch");
+  await wait(0);
+}
+
+test("records an install and shows its report", async () => {
+  sent.mockImplementation((command) => {
+    if (command === "start_recording") recording = { ...recording, state: "recording", since: 0 };
+    if (command !== "stop_recording") return Promise.resolve(null);
+    recording = { ...recording, state: "idle", since: null };
+    return Promise.resolve({ id: 7, report: report() });
+  });
+  await openRecord();
+  click("Start recording");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("start_recording", { alsoRow: null });
+  click("Stop");
+  await wait(0);
+  const shown = within(screen.getByRole("article"));
+  expect(shown.getByText("example.com").textContent).toContain("New");
+  expect(shown.getByText("Contacted by node: demo")).toBeTruthy();
+  expect(shown.getByText(/Browser\.exe/)).toBeTruthy();
+  expect(shown.queryByText("INCOMPLETE")).toBeNull();
+});
+
+test("an incomplete report says so before anything else", async () => {
+  saved = [{ id: 3, started: 0, stopped: 1 }];
+  sent.mockResolvedValue(report({ incomplete: ["1 event got lost."] }));
+  await openRecord();
+  fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: new Date(0).toLocaleString() }));
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("recording", { id: 3 });
+  const headings = within(screen.getByRole("article")).getAllByRole("heading");
+  expect(headings[0].textContent).toBe("INCOMPLETE");
+  expect(screen.getByText("1 event got lost.")).toBeTruthy();
+});
+
+test("can also record an app that's already open", async () => {
+  live.mockResolvedValue(view([row(), row({ id: "9" }), other]));
+  await openRecord();
+  const choices = within(screen.getByRole("combobox")).getAllByRole("option");
+  expect(choices).toHaveLength(3);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: other.appPath } });
+  click("Start recording");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("start_recording", { alsoRow: other.id });
+});
+
+test("says why it can't record, and when you said no", async () => {
+  recording.problem = "recording works only when Mukhbir is installed in Program Files";
+  live.mockImplementation(() => Promise.resolve(view([row()])));
+  await openRecord();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start recording" }).disabled).toBe(true);
+  expect(screen.getByText(/installed in Program Files/)).toBeTruthy();
+  recording = { ...recording, problem: null };
+  await wait(1000);
+  sent.mockRejectedValue("you said no, so nothing was recorded");
+  click("Start recording");
+  await wait(0);
+  expect(screen.getByRole("alert").textContent).toContain("you said no");
+});
+
+test("a recording that stopped by itself says so", async () => {
+  recording = { state: "recording", since: 0, hasEnded: true, problem: null };
+  await openRecord();
+  expect(screen.getByText(/stopped by itself/)).toBeTruthy();
+});
+
+test("shows the exact text before saving it", async () => {
+  saved = [{ id: 3, started: 0, stopped: 1 }];
+  sent.mockImplementation((command) =>
+    Promise.resolve(command === "recording" ? report() : command === "recording_text" ? "the exact text" : "C:\\Demo\\report.txt"),
+  );
+  await openRecord();
+  fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: new Date(0).toLocaleString() }));
+  await wait(0);
+  expect(screen.queryByRole("button", { name: "Save in Downloads" })).toBeNull();
+  click("Show what would be saved");
+  await wait(0);
+  expect(screen.getByText("the exact text")).toBeTruthy();
+  click("Save in Downloads");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("export_recording", { id: 3 });
+  expect(screen.getByText(/Saved as/)).toBeTruthy();
+});
+
+test("another report never shows the old one's text", async () => {
+  saved = [{ id: 3, started: 0, stopped: 1 }];
+  recording = { ...recording, state: "recording", since: 0 };
+  sent.mockImplementation((command) => {
+    if (command === "recording") return Promise.resolve(report());
+    if (command === "recording_text") return Promise.resolve("the old text");
+    return Promise.resolve({ id: 4, report: report() });
+  });
+  await openRecord();
+  fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: new Date(0).toLocaleString() }));
+  await wait(0);
+  click("Show what would be saved");
+  await wait(0);
+  expect(screen.getByText("the old text")).toBeTruthy();
+  click("Stop");
+  await wait(0);
+  expect(screen.queryByText("the old text")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save in Downloads" })).toBeNull();
+});
+
+test("a slow old answer does not replace a newer one", async () => {
+  live.mockImplementation(() => Promise.resolve(view([row()])));
+  recording = { ...recording, state: "recording", since: 0 };
+  await openRecord();
+  let answerLate: ((late: RecordingStatus) => void) | undefined;
+  const usual = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command !== "recording_status") return usual(command, args);
+    vi.mocked(invoke).mockImplementation(usual);
+    return new Promise((resolve) => (answerLate = resolve as (late: RecordingStatus) => void));
+  });
+  await wait(1000);
+  recording = { ...recording, state: "idle", since: null };
+  await wait(1000);
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  answerLate!({ ...recording, state: "recording", since: 0 });
+  await wait(0);
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+test("a recording that couldn't be saved can be saved again", async () => {
+  recording = { ...recording, state: "unsaved" };
+  sent.mockResolvedValue({ id: 4, report: report() });
+  await openRecord();
+  click("Try saving again");
+  await wait(0);
+  expect(sent).toHaveBeenLastCalledWith("stop_recording", undefined);
+  expect(screen.getByRole("article")).toBeTruthy();
+});
+
+test("a slow status still arrives", async () => {
+  const usual = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) =>
+    command === "recording_status"
+      ? new Promise((resolve) => setTimeout(() => resolve(recording), 1500))
+      : usual(command, args),
+  );
+  await openRecord();
+  await wait(4000);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start recording" }).disabled).toBe(false);
+});
+
+test("a status problem goes away when reading works again", async () => {
+  await openRecord();
+  const usual = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation((command, args) =>
+    command === "recording_status" ? Promise.reject(new Error("broken")) : usual(command, args),
+  );
+  await wait(1000);
+  expect(screen.getByRole("alert").textContent).toContain("broken");
+  vi.mocked(invoke).mockImplementation(usual);
+  await wait(1000);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

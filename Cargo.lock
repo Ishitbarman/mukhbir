@@ -2007,7 +2007,9 @@ version = "0.1.0"
 dependencies = [
  "mukhbir-core",
  "mukhbir-firewall",
+ "mukhbir-ipc",
  "mukhbir-platform",
+ "rusqlite",
  "serde",
  "serde_json",
  "tauri",
@@ -2023,6 +2025,7 @@ name = "mukhbir-core"
 version = "0.1.0"
 dependencies = [
  "maxminddb",
+ "mukhbir-ipc",
  "rusqlite",
  "serde",
  "serde_json",
@@ -2045,6 +2048,14 @@ name = "mukhbir-helper"
 version = "0.1.0"
 dependencies = [
  "mukhbir-firewall",
+ "mukhbir-record",
+]
+
+[[package]]
+name = "mukhbir-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -2053,11 +2064,23 @@ version = "0.1.0"
 dependencies = [
  "mukhbir-core",
  "mukhbir-firewall",
+ "mukhbir-ipc",
+ "mukhbir-record",
  "serde",
  "serde_json",
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mukhbir-record"
+version = "0.1.0"
+dependencies = [
+ "mukhbir-ipc",
+ "serde",
+ "serde_json",
  "windows 0.101.0",
 ]
 

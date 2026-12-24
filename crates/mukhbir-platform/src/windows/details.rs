@@ -39,8 +39,15 @@ fn started(process: HANDLE) -> Option<i64> {
 }
 
 fn to_unix_ms(time: FILETIME) -> i64 {
-    // Windows counts in steps of 100 nanoseconds, split over two 32-bit halves.
-    let steps = i64::from(time.dwHighDateTime) << 32 | i64::from(time.dwLowDateTime);
+    steps_to_unix_ms(steps(time))
+}
+
+/// Windows counts in steps of 100 nanoseconds, split over two 32-bit halves.
+pub fn steps(time: FILETIME) -> i64 {
+    i64::from(time.dwHighDateTime) << 32 | i64::from(time.dwLowDateTime)
+}
+
+pub fn steps_to_unix_ms(steps: i64) -> i64 {
     steps / 10_000 - WINDOWS_TO_UNIX_MS
 }
 
