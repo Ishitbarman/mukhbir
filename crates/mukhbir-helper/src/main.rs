@@ -1,6 +1,6 @@
 //! The only part of Mukhbir that runs with admin rights.
 //!
-//! Windows asks you before each start. It does one of three things, answers with a number, and
+//! Windows asks you before each start. It does one of four things, answers with a number, and
 //! ends. It can't start programs or touch the rules of others. It doesn't trust who started it,
 //! so it checks everything again.
 
@@ -10,12 +10,14 @@
 use std::process::ExitCode;
 
 use mukhbir_firewall::{FirewallError, Outcome, Rule, RuleId};
+use mukhbir_record::Channel;
 
 #[derive(Debug, PartialEq)]
 enum Command {
     Block { id: RuleId, program: String },
     Unblock { id: RuleId },
     RemoveAll,
+    Record(Channel),
 }
 
 fn main() -> ExitCode {
@@ -26,6 +28,7 @@ fn main() -> ExitCode {
         .collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let outcome = match parse(&words) {
+        Some(Command::Record(channel)) => record(&channel),
         Some(command) => run(command).into(),
         None => Outcome::BadRequest,
     };
@@ -42,6 +45,7 @@ fn parse(words: &[&str]) -> Option<Command> {
             id: RuleId::parse(id)?,
         }),
         ["remove-all"] => Some(Command::RemoveAll),
+        ["record", channel] => Some(Command::Record(Channel::parse(channel)?)),
         _ => None,
     }
 }
@@ -56,7 +60,25 @@ fn run(command: Command) -> Result<(), FirewallError> {
             mukhbir_firewall::add(&Rule::block(&id, &program))
         }
         Command::Unblock { id } => mukhbir_firewall::remove(&id),
-        Command::RemoveAll => mukhbir_firewall::remove_all(),
+        Command::RemoveAll => {
+            // Uninstalling also ends a recording that a crash left behind.
+            #[cfg(windows)]
+            mukhbir_record::clean_up();
+            mukhbir_firewall::remove_all()
+        }
+        Command::Record(_) => Err(FirewallError::Unsupported),
+    }
+}
+
+/// The app hears about problems through the pipe, so the number only says yes or no.
+fn record(channel: &Channel) -> Outcome {
+    #[cfg(windows)]
+    let result = mukhbir_record::record(channel);
+    #[cfg(not(windows))]
+    let result = Err::<(), _>(channel);
+    match result {
+        Ok(()) => Outcome::Done,
+        Err(_) => Outcome::Failed,
     }
 }
 
@@ -67,7 +89,7 @@ mod tests {
     const ID: &str = "0123456789abcdef0123456789abcdef";
 
     #[test]
-    fn understands_three_commands() {
+    fn understands_four_commands() {
         let id = RuleId::parse(ID).unwrap();
         let program = r"C:\Demo\a & b.exe".to_string();
         assert_eq!(
@@ -93,6 +115,9 @@ mod tests {
             &["unblock", ID, ID],
             &["remove-all", ID],
             &["Remove-All"],
+            &["record"],
+            &["record", r"\\192.0.2.1\pipe\x"],
+            &["record", ID, ID],
             &["run", "cmd.exe"],
         ] {
             assert_eq!(parse(words), None, "{words:?}");

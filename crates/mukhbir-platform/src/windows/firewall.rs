@@ -60,7 +60,7 @@ impl Firewall for WindowsFirewall {
 
 /// Only a helper in Program Files, because other programs can't replace files there. Anywhere
 /// else, you could say yes to a program that isn't ours.
-fn installed_helper() -> Option<PathBuf> {
+pub fn installed_helper() -> Option<PathBuf> {
     let helper = std::env::current_exe().ok()?.with_file_name(HELPER);
     // The real places, because a path can have short names or lead through a link. The helper is
     // then started from its real place too, so changing a link afterwards does nothing.
@@ -98,6 +98,16 @@ fn request(change: &Change) -> Option<String> {
 }
 
 fn run_as_admin(helper: &Path, request: &str, window: isize) -> Result<Outcome, ChangeError> {
+    let process = start_as_admin(helper, request, window)?;
+    let code = exit_code(process);
+    // SAFETY: we own the handle, and nothing uses it any more.
+    let _ = unsafe { CloseHandle(process) };
+    code.and_then(Outcome::from_code)
+        .ok_or(ChangeError::NoAnswer)
+}
+
+/// Returns the running helper. The caller must close the handle.
+pub fn start_as_admin(helper: &Path, request: &str, window: isize) -> Result<HANDLE, ChangeError> {
     let file = HSTRING::from(helper);
     let folder = HSTRING::from(helper.parent().unwrap_or(helper));
     let request = HSTRING::from(request);
@@ -131,11 +141,7 @@ fn run_as_admin(helper: &Path, request: &str, window: isize) -> Result<Outcome, 
     if info.hProcess.is_invalid() {
         return Err(ChangeError::NoAnswer);
     }
-    let code = exit_code(info.hProcess);
-    // SAFETY: we own the handle, and nothing uses it any more.
-    let _ = unsafe { CloseHandle(info.hProcess) };
-    code.and_then(Outcome::from_code)
-        .ok_or(ChangeError::NoAnswer)
+    Ok(info.hProcess)
 }
 
 fn exit_code(process: HANDLE) -> Option<u32> {

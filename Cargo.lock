@@ -2046,6 +2046,7 @@ name = "mukhbir-helper"
 version = "0.1.0"
 dependencies = [
  "mukhbir-firewall",
+ "mukhbir-record",
 ]
 
 [[package]]
@@ -2061,11 +2062,23 @@ version = "0.1.0"
 dependencies = [
  "mukhbir-core",
  "mukhbir-firewall",
+ "mukhbir-ipc",
+ "mukhbir-record",
  "serde",
  "serde_json",
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "mukhbir-record"
+version = "0.1.0"
+dependencies = [
+ "mukhbir-ipc",
+ "serde",
+ "serde_json",
  "windows 0.101.0",
 ]
 

@@ -4,6 +4,7 @@
 mod details;
 mod firewall;
 mod processes;
+mod record;
 mod scripts;
 mod services;
 mod signature;
@@ -19,6 +20,7 @@ use mukhbir_core::{ProcessInfo, Script, Signature, Snapshot};
 use crate::{Capture, CaptureError, Signatures};
 
 pub use firewall::WindowsFirewall;
+pub use record::{WindowsRecorder, ran_self_test};
 
 pub struct WindowsSignatures;
 

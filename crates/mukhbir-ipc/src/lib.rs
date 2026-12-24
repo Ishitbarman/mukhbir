@@ -64,3 +64,14 @@ pub struct Losses {
     /// Windows stopped sending events, or the helper ended before it was told to.
     pub ended_early: bool,
 }
+
+/// What the helper sends to the app, in this order: `Listening`, events with one `Running` among
+/// them, and `Finished`. If something goes wrong it sends `Failed` and ends.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Message {
+    Listening,
+    Event(Event),
+    Running(Vec<Running>),
+    Finished(Losses),
+    Failed(String),
+}

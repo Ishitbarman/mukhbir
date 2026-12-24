@@ -6,8 +6,13 @@
 use mukhbir_core::{Signature, Snapshot};
 use mukhbir_firewall::{FirewallError, Outcome, Rule, RuleId};
 
+pub use recording::{Computer, Line, LiveRecording, SelfTest, begin};
+#[cfg(windows)]
+pub use windows::{WindowsRecorder, ran_self_test};
+
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+mod recording;
 #[cfg(not(windows))]
 mod unsupported;
 #[cfg(windows)]
@@ -23,6 +28,40 @@ pub enum CaptureError {
     Busy,
     #[error("Mukhbir can't read connections on this system yet")]
     Unsupported,
+}
+
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum RecordError {
+    #[error("you said no, so nothing was recorded")]
+    Declined,
+    #[error("recording works only when Mukhbir is installed in Program Files")]
+    NotInstalled,
+    #[error("Mukhbir is running as admin, and so would everything you install. Start it normally")]
+    AlreadyAdmin,
+    #[error("Mukhbir's helper could not start (error {0})")]
+    NotStarted(u32),
+    #[error("Mukhbir's helper didn't answer")]
+    NoAnswer,
+    #[error("Mukhbir couldn't talk to its helper ({0})")]
+    Pipe(String),
+    #[error("Mukhbir's helper couldn't record ({0})")]
+    Helper(String),
+    #[error("Mukhbir's own test couldn't run ({0})")]
+    SelfTest(String),
+    #[error("Windows didn't report Mukhbir's own test, so a recording would miss things too")]
+    NoEvents,
+    #[error("the terminal couldn't open ({0})")]
+    Terminal(String),
+    #[error("Mukhbir can't record on this system yet")]
+    Unsupported,
+}
+
+/// Records what an install does, with the helper's admin rights.
+pub trait Recorder: Send + Sync {
+    /// Says why not, before Windows asks anything.
+    fn can_record(&self) -> Result<(), RecordError>;
+    /// Returns once the terminal is open. `window` is where Windows' question belongs.
+    fn start(&self, window: isize) -> Result<LiveRecording, RecordError>;
 }
 
 /// Reads what is open right now.
@@ -80,6 +119,13 @@ pub trait Firewall: Send + Sync {
     fn can_change(&self) -> bool;
     /// Windows asks the user first. `window` is where that question belongs.
     fn change(&self, change: &Change, window: isize) -> Result<(), ChangeError>;
+}
+
+pub fn system_recorder() -> Box<dyn Recorder> {
+    #[cfg(windows)]
+    return Box::new(windows::WindowsRecorder::default());
+    #[cfg(not(windows))]
+    return Box::new(unsupported::UnsupportedCapture);
 }
 
 pub fn system_firewall() -> Box<dyn Firewall> {

@@ -1,0 +1,10 @@
+{
+  "name": "mukhbir-test-package",
+  "version": "1.0.0",
+  "description": "A harmless package for testing Install Watch. Its install script contacts example.com.",
+  "license": "Apache-2.0",
+  "private": true,
+  "scripts": {
+    "install": "node install.js"
+  }
+}
